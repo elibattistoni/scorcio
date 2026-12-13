@@ -4,7 +4,7 @@
 // wait on (Blocked by), with arrows from each blocker. Cards in one column can run in parallel.
 // The layout is computed in lib/data/graph.ts; this draws it with placed cards and one SVG layer.
 
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useId, useLayoutEffect, useMemo, useRef } from "react"
 import {
   buildProjectGraph,
   edgePath,
@@ -23,6 +23,7 @@ import { useData } from "./DataProvider"
 import { EmptyState, SkeletonRows } from "./Skeleton"
 import { DependencyBadge, PriorityFlag, STATUS_STYLE, TypeIcon } from "./TaskBits"
 import { TaskLink } from "./TaskLink"
+import { useViewOption } from "./ViewOptions"
 
 /** An arrow's look: stroke colour (CSS variable) and dash. */
 const EDGE_STYLE = {
@@ -74,7 +75,8 @@ function usePlacedBoxes(container: React.RefObject<HTMLElement | null>) {
 
 export function ProjectGraphView({ projectId }: { projectId: string }) {
   const { workspace, status } = useData()
-  const [showClosed, setShowClosed] = useState(true)
+  // Kept per project while the app is open, so it survives a switch to the List or Docs tab.
+  const [showClosed, setShowClosed] = useViewOption(`graph:${projectId}:showClosed`, true)
   const graph = useMemo(
     () => buildProjectGraph(workspace.tasks, projectId, { showClosed }),
     [workspace.tasks, projectId, showClosed],
