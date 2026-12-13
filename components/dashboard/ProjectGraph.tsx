@@ -16,6 +16,7 @@ import {
   GRAPH,
   graphGeometry,
   NO_MILESTONE,
+  showsTask,
   type GraphCard,
   type GraphEdge,
   type GraphLane,
@@ -91,19 +92,29 @@ function usePlacedBoxes(container: React.RefObject<HTMLElement | null>) {
 export function ProjectGraphView({ projectId }: { projectId: string }) {
   const { workspace, status } = useData()
   // Kept per project while the app is open, so it survives a switch to the List or Docs tab.
-  const [showClosed, setShowClosed] = useViewOption(`graph:${projectId}:showClosed`, true)
+  const [storedShowClosed, setStoredShowClosed] = useViewOption(`graph:${projectId}:showClosed`, true)
   const params = useSearchParams()
   // The task to scroll to and highlight, once the tasks are there to find it among.
   const focus = status === "ready" ? params.get(FOCUS_PARAM) : null
-  // A closed task is only a card while closed blockers are shown: a new focus on one shows them, and
-  // the project keeps them shown, as if ticked by hand. Set while rendering, React's way to adjust
-  // state to a changed input, so no frame goes without the card. (It also writes the view-options
-  // store, which is safe here: the same value each time, should React render twice.)
+  // A closed blocker is a card only while closed blockers are shown. A focus on one that is hidden
+  // shows them for as long as that focus lasts, without changing the saved choice. Decided once per
+  // new focus, while rendering (React's way to adjust state to a changed input), so the card is there
+  // in the first frame, and in React state only: a render React drops leaves nothing behind.
   const [seenFocus, setSeenFocus] = useState<string | null>(null)
+  const [forcedFor, setForcedFor] = useState<string | null>(null)
   if (focus !== seenFocus) {
     setSeenFocus(focus)
-    const target = focus === null ? undefined : workspace.tasks.find(t => t.id === focus)
-    if (target && !isOpen(target) && !showClosed) setShowClosed(true)
+    const hiddenClosed =
+      focus !== null &&
+      !storedShowClosed &&
+      !showsTask(buildProjectGraph(workspace.tasks, projectId, { showClosed: false }), focus) &&
+      showsTask(buildProjectGraph(workspace.tasks, projectId, { showClosed: true }), focus)
+    setForcedFor(hiddenClosed ? focus : null)
+  }
+  const showClosed = storedShowClosed || (forcedFor !== null && forcedFor === focus)
+  const setShowClosed = (next: boolean) => {
+    setForcedFor(null)
+    setStoredShowClosed(next)
   }
   const graph = useMemo(
     () => buildProjectGraph(workspace.tasks, projectId, { showClosed }),
@@ -205,13 +216,14 @@ function Graph({ graph, focus }: { graph: ReturnType<typeof buildProjectGraph>; 
   const [hovered, setHovered] = useState<string | null>(null)
   const name = (id: string) => byId.get(id)?.name ?? ""
 
-  // Scroll the focused card (or milestone lane) to the middle, sideways too, and focus its link, so
-  // Tab goes on from there. After usePlacedBoxes has put the cards in place (a layout effect).
+  // Scroll the focused card's link (or the milestone's, at the top of its lane, which can be taller
+  // than the window) to the middle, sideways too, and focus it, so Tab goes on from there. After
+  // usePlacedBoxes has put the cards in place (a layout effect).
   useEffect(() => {
     if (focus === null) return
-    const target = root.current?.querySelector<HTMLElement>(`[data-graph-task="${CSS.escape(focus)}"]`)
+    const target = root.current?.querySelector<HTMLElement>(`[data-graph-task="${CSS.escape(focus)}"] a`)
     target?.scrollIntoView?.({ block: "center", inline: "center" })
-    target?.querySelector<HTMLElement>("a")?.focus({ preventScroll: true })
+    target?.focus({ preventScroll: true })
   }, [focus])
 
   return (

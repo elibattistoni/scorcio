@@ -22,8 +22,8 @@ export const DOC_PARAM = "doc"
 
 /**
  * Query parameter of the Graph tab: the task whose card (or milestone lane) is scrolled into view and
- * highlighted, as "Open in graph" in the task window asks. Only for the link: tabs don't keep it
- * (lib/tabs.ts keeps id, task and doc).
+ * highlighted, as "Open in graph" in the task window asks. Part of the page, like id: a tab keeps it
+ * (lib/tabs.ts), so two tabs on one graph, one of them focused, are two pages.
  */
 export const FOCUS_PARAM = "focus"
 

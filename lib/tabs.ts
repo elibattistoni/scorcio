@@ -5,7 +5,7 @@
 // This module holds the rules, without React: the store below is driven by components/dashboard/Tabs.tsx,
 // which does the navigation. The open tabs are kept in localStorage (TABS_STORAGE_KEY) between launches.
 
-import { DOC_PARAM, HOME, PROJECT_DOCS, PROJECT_GRAPH, PROJECT_LIST, TASK_PARAM } from "./routes"
+import { DOC_PARAM, FOCUS_PARAM, HOME, PROJECT_DOCS, PROJECT_GRAPH, PROJECT_LIST, TASK_PARAM } from "./routes"
 
 export type Tab = { id: string; href: string }
 export type TabsState = { tabs: readonly Tab[]; activeId: string }
@@ -17,7 +17,9 @@ export const MAX_TABS = 50
 
 const PAGES = new Set([HOME, PROJECT_LIST, PROJECT_GRAPH, PROJECT_DOCS])
 /** The query parameters a page of the app reads, in the order a tab's href keeps them. */
-const PARAMS = ["id", TASK_PARAM, DOC_PARAM] as const
+// focus included: a focused graph is a page of its own, so switching to another tab on the same graph,
+// or leaving the focus by the project's Graph link, is a change of page like any other.
+const PARAMS = ["id", FOCUS_PARAM, TASK_PARAM, DOC_PARAM] as const
 const PARSE_BASE = "http://scorcio.invalid"
 
 /**

@@ -35,6 +35,8 @@ describe("appHref", () => {
     expect(appHref("/project/?id=a")).toBe(A)
     expect(appHref("/project/docs?doc=d&id=a&utm=x")).toBe("/project/docs?id=a&doc=d")
     expect(appHref("/project?id=a&task=t")).toBe("/project?id=a&task=t")
+    // Open in graph's focus is part of the page: a focused graph and the plain one are two pages.
+    expect(appHref("/project/graph?task=t&focus=f&id=a")).toBe("/project/graph?id=a&focus=f&task=t")
   })
 
   it("refuses anything that isn't a page of the app", () => {

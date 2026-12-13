@@ -250,7 +250,7 @@ describe("Project page", () => {
     expect(screen.getByRole("checkbox", { name: "Hide done" })).not.toBeChecked()
   })
 
-  it("keeps the search text, and closed blockers shown by Open in graph, when switching tabs", async () => {
+  it("keeps the search text when switching tabs, and shows closed blockers only while a focus needs them", async () => {
     const source = createDemoSource()
     const page = (tab: "list" | "graph") => (
       <SourceProvider source={source}>
@@ -261,6 +261,7 @@ describe("Project page", () => {
         </DataProvider>
       </SourceProvider>
     )
+    const showClosed = () => screen.getByRole("checkbox", { name: /Show closed blockers/ })
     navigation.pathname = "/project"
     navigation.search = "id=garden"
     const { rerender } = render(page("list"))
@@ -270,11 +271,12 @@ describe("Project page", () => {
 
     navigation.pathname = "/project/graph"
     rerender(page("graph"))
-    fireEvent.click(screen.getByRole("checkbox", { name: /Show closed blockers/ }))
-    // Open in graph on a closed blocker (Month grid component) shows the closed blockers again.
+    fireEvent.click(showClosed())
+    // Open in graph on a hidden closed blocker (Month grid component) shows the closed blockers...
     navigation.search = "id=garden&focus=g1a"
     rerender(page("graph"))
-    expect(screen.getByRole("checkbox", { name: /Show closed blockers/ })).toBeChecked()
+    expect(showClosed()).toBeChecked()
+    expect(screen.getByRole("link", { name: /^Month grid component/ })).toBeInTheDocument()
 
     navigation.pathname = "/project"
     navigation.search = "id=garden"
@@ -282,9 +284,11 @@ describe("Project page", () => {
     expect(screen.getByRole("searchbox", { name: "Search tasks by name" })).toHaveValue("frost")
     expect(screen.queryByText("Rain forecast on the dashboard")).not.toBeInTheDocument()
 
+    // ...for as long as that focus lasts: the saved choice is still off.
     navigation.pathname = "/project/graph"
     rerender(page("graph"))
-    expect(screen.getByRole("checkbox", { name: /Show closed blockers/ })).toBeChecked()
+    expect(showClosed()).not.toBeChecked()
+    expect(screen.queryByRole("link", { name: /^Month grid component/ })).not.toBeInTheDocument()
   })
 
   it("says so when the project doesn't exist", async () => {
@@ -330,9 +334,16 @@ describe("Project graph", () => {
   it("scrolls to the task ?focus= names, focuses its card and highlights its border", async () => {
     navigation.pathname = "/project/graph"
     navigation.search = "id=garden&focus=g12"
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = jest.fn(function (this: Element) {
+      scrolled.push(this)
+    })
     renderWithData(<ProjectGraphView projectId="garden" />)
     const card = await screen.findByRole("link", { name: /^Frost alerts on the phone/ })
     await waitFor(() => expect(card).toHaveFocus())
+    // The link itself, not its box: a milestone's lane can be taller than the window.
+    expect(scrolled).toEqual([card])
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
     expect(card).toHaveClass("border-amber-500")
     expect(screen.getByRole("link", { name: /^Weather service client/ })).not.toHaveClass("border-amber-500")
   })
@@ -357,6 +368,41 @@ describe("Project graph", () => {
     rerender(graph())
     expect(showClosed).toBeChecked()
     expect(screen.getByRole("link", { name: /^Month grid component/ })).toHaveClass("border-amber-500")
+  })
+
+  it("leaves Show closed blockers alone for a closed task the graph shows anyway, and lets it be unticked", async () => {
+    const demo = createDemoSource()
+    // Weather release done, with open sub-tasks: its lane shows whatever the checkbox says.
+    const source: DataSource = {
+      ...demo,
+      loadWorkspace: async () => {
+        const w = await demo.loadWorkspace()
+        return { ...w, tasks: w.tasks.map(t => (t.id === "g10" ? { ...t, status: "done" as const } : t)) }
+      },
+    }
+    const graph = () => (
+      <SourceProvider source={source}>
+        <DataProvider>
+          <ProjectGraphView projectId="garden" />
+        </DataProvider>
+      </SourceProvider>
+    )
+    navigation.pathname = "/project/graph"
+    navigation.search = "id=garden"
+    const { rerender } = render(graph())
+    const showClosed = await screen.findByRole("checkbox", { name: /Show closed blockers/ })
+    fireEvent.click(showClosed)
+    navigation.search = "id=garden&focus=g10"
+    rerender(graph())
+    expect(showClosed).not.toBeChecked()
+
+    // A focus that did show them: unticking hides them again, focus or not.
+    navigation.search = "id=garden&focus=g1a"
+    rerender(graph())
+    expect(showClosed).toBeChecked()
+    fireEvent.click(showClosed)
+    expect(showClosed).not.toBeChecked()
+    expect(screen.queryByRole("link", { name: /^Month grid component/ })).not.toBeInTheDocument()
   })
 
   it("draws the arrow under the mouse thicker and in the link colour, naming both ends", async () => {
