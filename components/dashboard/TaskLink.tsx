@@ -127,16 +127,19 @@ export function TaskLink({
   children: React.ReactNode
 }) {
   const href = useTaskHref()(taskId)
-  // A link to the task already open (a description linking to its own task) goes nowhere: the router
-  // pushes no entry then, so it mustn't count as a window opened on top.
+  // A link to the task already open (a description linking to its own task) goes nowhere: the
+  // navigation is cancelled, so no entry is pushed, not even for the same URL spelled in another order
+  // (which the router would push), and nothing counts as a window opened on top. A Cmd-click still
+  // opens a new tab (onNavigate doesn't run for it).
   const alreadyOpen = useOpenTaskId() === taskId
   return (
     <Link
       href={href}
       scroll={false}
       className={className}
-      onNavigate={() => {
-        if (!alreadyOpen) openedByLinkInThisTab++
+      onNavigate={e => {
+        if (alreadyOpen) e.preventDefault()
+        else openedByLinkInThisTab++
       }}
     >
       {children}
@@ -158,15 +161,16 @@ export function DocLink({
   children: React.ReactNode
 }) {
   const href = useDocHref()(docId)
-  // Like TaskLink: the doc already open is no new window.
+  // Like TaskLink: a link to the doc already open is cancelled.
   const alreadyOpen = useOpenDocId() === docId
   return (
     <Link
       href={href}
       scroll={false}
       className={className}
-      onNavigate={() => {
-        if (!alreadyOpen) openedByLinkInThisTab++
+      onNavigate={e => {
+        if (alreadyOpen) e.preventDefault()
+        else openedByLinkInThisTab++
       }}
     >
       {children}
