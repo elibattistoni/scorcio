@@ -7,8 +7,9 @@
 // their panel opens (useTaskTimeLog).
 
 import Link from "next/link"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { formatDateTime, formatMinutes } from "@/lib/data/format"
+import { buildProjectGraph, showsTask } from "@/lib/data/graph"
 import {
   checklistProgress,
   discussionComments,
@@ -19,7 +20,7 @@ import {
   statusHistory,
 } from "@/lib/data/tasks"
 import type { Doc, Task } from "@/lib/data/types"
-import { projectHref } from "@/lib/routes"
+import { graphFocusHref, projectHref } from "@/lib/routes"
 import { useData, useTaskContent, useTaskTimeLog, type ContentResult, type TimeLogResult } from "./DataProvider"
 import { PageBody, Rich } from "./PageBody"
 import { Skeleton } from "./Skeleton"
@@ -427,6 +428,42 @@ function PanelCount({
   )
 }
 
+/**
+ * A link to the project's Graph tab, scrolled to this task's card (or its lane, for a milestone) and
+ * with it highlighted. Only when the graph shows the task: open tasks, closed blockers of open ones,
+ * milestones with a lane.
+ */
+function OpenInGraph({ task }: { task: Task }) {
+  const { workspace } = useData()
+  const projectId = task.projectId
+  const shown = useMemo(
+    () => projectId !== null && showsTask(buildProjectGraph(workspace.tasks, projectId), task.id),
+    [workspace.tasks, projectId, task.id],
+  )
+  if (!shown || projectId === null) return null
+  return (
+    <Link
+      href={graphFocusHref(projectId, task.id)}
+      className="inline-flex items-center gap-1.5 rounded text-xs text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-blue-500"
+    >
+      <svg
+        aria-hidden
+        viewBox="0 0 16 16"
+        className="size-3.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      >
+        <rect x="1.5" y="2.5" width="5" height="4" rx="1" />
+        <rect x="9.5" y="9.5" width="5" height="4" rx="1" />
+        <path d="M6.5 4.5h2.5v7h0.5" />
+      </svg>
+      Open in graph
+    </Link>
+  )
+}
+
 function PanelBody({
   id,
   task,
@@ -556,10 +593,18 @@ function PanelBody({
           Notion for the full list.
         </p>
       )
-      if (blockers.length + blocking.length === 0) return partial || <Muted>No dependencies.</Muted>
+      if (blockers.length + blocking.length === 0) {
+        return (
+          <div className="space-y-3">
+            {partial || <Muted>No dependencies.</Muted>}
+            <OpenInGraph task={task} />
+          </div>
+        )
+      }
       const stillBlocked = openBlockers(task, byId).length > 0
       return (
         <div className="space-y-3">
+          <OpenInGraph task={task} />
           {partial}
           {blockers.length > 0 && (
             <div>

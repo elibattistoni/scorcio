@@ -288,6 +288,38 @@ describe("Project graph", () => {
     )
   })
 
+  it("scrolls to the task ?focus= names, focuses its card and highlights its border", async () => {
+    navigation.pathname = "/project/graph"
+    navigation.search = "id=garden&focus=g12"
+    renderWithData(<ProjectGraphView projectId="garden" />)
+    const card = await screen.findByRole("link", { name: /^Frost alerts on the phone/ })
+    await waitFor(() => expect(card).toHaveFocus())
+    expect(card).toHaveClass("border-amber-500")
+    expect(screen.getByRole("link", { name: /^Weather service client/ })).not.toHaveClass("border-amber-500")
+  })
+
+  it("shows closed blockers again when ?focus= names a closed one", async () => {
+    const source = createDemoSource()
+    const graph = () => (
+      <SourceProvider source={source}>
+        <DataProvider>
+          <ProjectGraphView projectId="garden" />
+        </DataProvider>
+      </SourceProvider>
+    )
+    navigation.pathname = "/project/graph"
+    navigation.search = "id=garden"
+    const { rerender } = render(graph())
+    const showClosed = await screen.findByRole("checkbox", { name: /Show closed blockers/ })
+    fireEvent.click(showClosed)
+    expect(screen.queryByRole("link", { name: /^Month grid component/ })).not.toBeInTheDocument()
+
+    navigation.search = "id=garden&focus=g1a"
+    rerender(graph())
+    expect(showClosed).toBeChecked()
+    expect(screen.getByRole("link", { name: /^Month grid component/ })).toHaveClass("border-amber-500")
+  })
+
   it("draws the arrow under the mouse thicker and in the link colour, naming both ends", async () => {
     const { container } = renderWithData(<ProjectGraphView projectId="garden" />)
     await screen.findByRole("link", { name: /^Frost alerts on the phone/ })
@@ -564,6 +596,25 @@ describe("Task window", () => {
     expect(within(panel).getByRole("note")).toHaveTextContent("only part of this task's dependencies")
     expect(within(panel).getByText("(status unknown)")).toBeInTheDocument()
     expect(within(panel).queryByText("(all done)")).not.toBeInTheDocument()
+  })
+
+  it("links the Dependencies panel to the task's card in the Graph tab, when the graph shows it", async () => {
+    const { unmount } = renderWithData(<TaskWindow taskId="g4" />)
+    const rail = await screen.findByRole("toolbar", { name: "Side panels" })
+    fireEvent.click(within(rail).getByRole("button", { name: /Dependencies/ }))
+    expect(
+      within(screen.getByRole("region", { name: "Dependencies" })).getByRole("link", { name: "Open in graph" }),
+    ).toHaveAttribute("href", "/project/graph?id=garden&focus=g4")
+    unmount()
+
+    // A done task that blocks nothing open has no card.
+    renderWithData(<TaskWindow taskId="g9" />)
+    fireEvent.click(
+      within(await screen.findByRole("toolbar", { name: "Side panels" })).getByRole("button", { name: /Dependencies/ }),
+    )
+    const panel = screen.getByRole("region", { name: "Dependencies" })
+    expect(within(panel).getByText("No dependencies.")).toBeInTheDocument()
+    expect(within(panel).queryByRole("link", { name: "Open in graph" })).not.toBeInTheDocument()
   })
 
   it("toggles side panels from the icons on its right edge", async () => {

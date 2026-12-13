@@ -89,6 +89,11 @@ export interface ProjectGraph {
   hasLinks: boolean
 }
 
+/** True when the graph shows the task: as one of its project's cards, or as a milestone's lane. */
+export function showsTask(graph: ProjectGraph, taskId: string): boolean {
+  return graph.cards.some(c => c.task.id === taskId && !c.external) || graph.lanes.some(l => l.key === taskId)
+}
+
 const STATUS_RANK: Record<string, number> = { "in progress": 0, todo: 1 }
 const PRIORITY_RANK = (t: Task) =>
   t.priority === null ? PRIORITIES.indexOf("normal") + 0.5 : PRIORITIES.indexOf(t.priority)
