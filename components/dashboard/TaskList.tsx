@@ -158,13 +158,13 @@ export function TaskList({ projectId }: { projectId: string }) {
                         subtaskCount={row.children.length}
                         onToggle={() => toggle(row.task.id)}
                         tree
-                        showCreated
+                        showDates
                       />
                       {hasChildren && !isCollapsed && (
                         <ul className="tree tree-nested" aria-label={`Subtasks of ${row.task.name}`}>
                           {row.children.map(c => (
                             <li key={c.id}>
-                              <TaskRow task={c} tree showCreated />
+                              <TaskRow task={c} tree showDates />
                             </li>
                           ))}
                         </ul>
