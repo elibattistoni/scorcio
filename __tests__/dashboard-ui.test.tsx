@@ -178,6 +178,19 @@ describe("TaskList", () => {
     expect(screen.queryByTitle(/^Created at/)).not.toBeInTheDocument()
   })
 
+  it("shows when each task started and was done, in the list only, and nothing before that", async () => {
+    const { unmount } = renderWithData(<TaskList projectId="garden" />)
+    const started = await screen.findByTestId("row-g1")
+    expect(within(started).getByTitle(/^Started \d{1,2} \w{3} \d{4}, 09:10$/)).toHaveTextContent(/^Started \d/)
+    expect(within(started).queryByTitle(/^Done/)).not.toBeInTheDocument()
+    const done = screen.getByTestId("row-g1a")
+    expect(within(done).getByTitle(/^Done \d{1,2} \w{3} \d{4}, 16:30$/)).toHaveTextContent(/^Done \d/)
+    unmount()
+    renderWithData(<Dashboard />)
+    await screen.findAllByTestId("row-g1")
+    expect(screen.queryByTitle(/^(Started|Done) /)).not.toBeInTheDocument()
+  })
+
   it("sorts by creation date, and the button next to the picker turns the order around", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const todo = await screen.findByRole("region", { name: /todo/ })
@@ -245,7 +258,7 @@ describe("Project page", () => {
       const content = header.nextElementSibling as HTMLElement
       expect(content.className).not.toMatch(/\bmx-auto\b/)
       if (tab === "graph") expect(content.className).not.toMatch(/\bmax-w-/)
-      else expect(content).toHaveClass("max-w-5xl")
+      else expect(content).toHaveClass(tab === "list" ? "max-w-6xl" : "max-w-5xl")
     },
   )
 

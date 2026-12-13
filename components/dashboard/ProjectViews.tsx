@@ -39,7 +39,8 @@ export function ProjectPage({ tab }: { tab: ProjectTab }) {
       {tab === "graph" ? (
         <ProjectGraphView key={id} projectId={id} />
       ) : (
-        <div className="max-w-5xl">
+        // The list is a little wider than the docs: its rows have four date columns.
+        <div className={tab === "list" ? "max-w-6xl" : "max-w-5xl"}>
           {tab === "list" ? <TaskList key={id} projectId={id} /> : <DocsList projectId={id} />}
         </div>
       )}

@@ -7,9 +7,11 @@ import {
   ChecklistProgress,
   CreatedAt,
   DependencyBadge,
+  DoneAt,
   DueDate,
   PriorityFlag,
   ReleaseChip,
+  StartedAt,
   StatusPill,
   TagChip,
   TimeSpent,
@@ -31,8 +33,11 @@ interface TaskRowProps {
   subtaskCount?: number
   onToggle?: () => void
   showProject?: boolean
-  /** The "Created at" column: shown when the list (a @container/list) is at least 56rem wide. */
-  showCreated?: boolean
+  /**
+   * The list's date columns, by the list's width (a @container/list): Created at from 56rem, Started
+   * and Done from 64rem.
+   */
+  showDates?: boolean
 }
 
 export function TaskRow({
@@ -44,7 +49,7 @@ export function TaskRow({
   subtaskCount = 0,
   onToggle,
   showProject = false,
-  showCreated = false,
+  showDates = false,
 }: TaskRowProps) {
   const { workspace, today } = useReadyData()
   const byId = new Map(workspace.tasks.map(t => [t.id, t]))
@@ -128,10 +133,20 @@ export function TaskRow({
           </span>
           {/* Fixed width, like the due date's. The list's width decides, not the row's: subtasks
               (indented, so narrower) show the column too. */}
-          {showCreated && (
-            <span className="hidden w-27 justify-end @4xl/list:flex">
-              <CreatedAt task={task} today={today} />
-            </span>
+          {showDates && (
+            <>
+              <span className="hidden w-27 justify-end @4xl/list:flex">
+                <CreatedAt task={task} today={today} />
+              </span>
+              {/* Empty until the task starts or is done; the column keeps its width, so the others
+                  stay lined up. */}
+              <span className="hidden w-27 justify-end @5xl/list:flex">
+                <StartedAt task={task} today={today} />
+              </span>
+              <span className="hidden w-27 justify-end @5xl/list:flex">
+                <DoneAt task={task} today={today} />
+              </span>
+            </>
           )}
           <PriorityFlag priority={task.priority} />
         </span>

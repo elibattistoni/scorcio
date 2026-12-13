@@ -1,5 +1,6 @@
 // Small pieces of a task row, shared by the list, the dashboard and the task window.
 
+import type { ReactNode } from "react"
 import { formatDateTime, formatDay, formatMinutes, relativeDay } from "@/lib/data/format"
 import { isOpen, isOverdue } from "@/lib/data/tasks"
 import type { ChecklistProgress as Progress, DocType, Priority, Release, Status, Task } from "@/lib/data/types"
@@ -121,16 +122,59 @@ export function DueDate({ task, today }: { task: Pick<Task, "due" | "status">; t
 /** The day the task was added, with a plus (the due date has a calendar); the tooltip has the time. */
 export function CreatedAt({ task, today }: { task: Pick<Task, "created">; today: string }) {
   return (
+    <DateChip label="Created at" value={task.created} today={today}>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 5.25v5.5M5.25 8h5.5" strokeLinecap="round" />
+    </DateChip>
+  )
+}
+
+/** When work on the task started (Notion's Start), with a play sign; nothing before that. */
+export function StartedAt({ task, today }: { task: Pick<Task, "start">; today: string }) {
+  if (!task.start) return null
+  return (
+    <DateChip label="Started" value={task.start} today={today}>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M6.75 5.5v5l4-2.5Z" strokeLinejoin="round" />
+    </DateChip>
+  )
+}
+
+/** When the task was done (Notion's Completed), with a tick; nothing before that. */
+export function DoneAt({ task, today }: { task: Pick<Task, "completed">; today: string }) {
+  if (!task.completed) return null
+  return (
+    <DateChip label="Done" value={task.completed} today={today}>
+      <circle cx="8" cy="8" r="6" />
+      <path d="m5.5 8 1.75 1.75L10.5 6.5" strokeLinecap="round" strokeLinejoin="round" />
+    </DateChip>
+  )
+}
+
+/** A past day in the list's date columns: the day on the chip, the time in the tooltip. */
+function DateChip({
+  label,
+  value,
+  today,
+  children,
+}: {
+  label: string
+  /** Local date-time, or a date. */
+  value: string
+  today: string
+  /** The icon's shapes, in a 16×16 box. */
+  children: ReactNode
+}) {
+  return (
     <span
       className={`${CHIP} ${OUTLINED} whitespace-nowrap text-(--outline-fg) tabular-nums`}
-      title={`Created at ${formatDateTime(task.created)}`}
+      title={`${label} ${formatDateTime(value)}`}
     >
       <svg aria-hidden viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
-        <circle cx="8" cy="8" r="6" />
-        <path d="M8 5.25v5.5M5.25 8h5.5" strokeLinecap="round" />
+        {children}
       </svg>
-      <span className="sr-only">Created at </span>
-      {formatDay(task.created.slice(0, 10), Number(today.slice(0, 4)))}
+      <span className="sr-only">{label} </span>
+      {formatDay(value.slice(0, 10), Number(today.slice(0, 4)))}
     </span>
   )
 }
