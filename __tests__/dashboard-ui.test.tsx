@@ -112,12 +112,29 @@ describe("TaskList", () => {
     expect(screen.getByText("Planting calendar view")).toBeInTheDocument()
     expect(screen.queryByText("Rain forecast on the dashboard")).not.toBeInTheDocument()
 
+    // No collapse button while the search keeps the parents open.
+    expect(screen.queryByRole("button", { name: /Collapse .* of Planting calendar view/ })).not.toBeInTheDocument()
+
     fireEvent.change(search, { target: { value: "nothing like this" } })
     expect(screen.getByText("No tasks match “nothing like this”")).toBeInTheDocument()
+    // Heard while typing in the box.
+    expect(screen.getByRole("status")).toHaveTextContent("No tasks match")
     // The empty state's own Clear filters (the toolbar has one too) empties the box.
     fireEvent.click(screen.getAllByRole("button", { name: "Clear filters" }).at(-1)!)
     expect(search).toHaveValue("")
     expect(screen.getByText("Rain forecast on the dashboard")).toBeInTheDocument()
+  })
+
+  it("keeps a collapsed parent collapsed after a search", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    fireEvent.click(await screen.findByRole("button", { name: /Collapse .* of Planting calendar view/ }))
+    expect(screen.queryByText("Frost date markers")).not.toBeInTheDocument()
+    const search = screen.getByRole("searchbox", { name: "Search tasks by name" })
+    fireEvent.change(search, { target: { value: "frost" } })
+    expect(screen.getByText("Frost date markers")).toBeInTheDocument()
+    fireEvent.change(search, { target: { value: "" } })
+    expect(screen.queryByText("Frost date markers")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Expand .* of Planting calendar view/ })).toBeInTheDocument()
   })
 
   it("shows an empty state with a way out when no task matches the filters", async () => {

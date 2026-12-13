@@ -113,6 +113,13 @@ export function TaskList({ projectId }: { projectId: string }) {
         </div>
       </div>
       <SearchBox value={filters.query} onChange={query => setFilters({ ...filters, query })} />
+      {/* Outside the branches below, so screen readers hear the count change while typing in the
+          search box, down to no match at all. */}
+      {status === "ready" && projectTasks.length > 0 && (
+        <p className="sr-only" role="status">
+          {shown === 0 ? "No tasks match" : `${shown} tasks shown`}
+        </p>
+      )}
 
       {status === "error" ? null : status === "loading" ? (
         <SkeletonRows />
@@ -128,9 +135,6 @@ export function TaskList({ projectId }: { projectId: string }) {
         </EmptyState>
       ) : (
         <div className="@container/list space-y-5">
-          <p className="sr-only" role="status">
-            {shown} tasks shown
-          </p>
           {groups.map(g => (
             <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
               <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">
@@ -140,7 +144,8 @@ export function TaskList({ projectId }: { projectId: string }) {
               {/* .tree draws the connector lines (globals.css). */}
               <ul className="tree">
                 {g.rows.map(row => {
-                  // While searching, every parent is open: its matching subtasks are what was searched for.
+                  // While searching, every parent is open (its matching subtasks are what was searched
+                  // for) and has no collapse button, which would do nothing visible there.
                   const isCollapsed = !searching && collapsed.has(row.task.id)
                   const hasChildren = row.children.length > 0
                   return (
@@ -148,7 +153,7 @@ export function TaskList({ projectId }: { projectId: string }) {
                       <TaskRow
                         task={row.task}
                         dimmed={!row.matches}
-                        expanded={hasChildren ? !isCollapsed : undefined}
+                        expanded={hasChildren && !searching ? !isCollapsed : undefined}
                         subtaskCount={row.children.length}
                         onToggle={() => toggle(row.task.id)}
                         tree
