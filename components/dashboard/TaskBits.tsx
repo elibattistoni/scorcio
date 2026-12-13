@@ -92,6 +92,11 @@ export function PriorityFlag({ priority, showLabel = false }: { priority: Priori
 const CHIP = "inline-flex items-center gap-1 rounded-md px-[7px] py-[3px] text-xs"
 /** The 1px outline of the checklist and due-date chips. */
 const OUTLINED = "ring-1 ring-(--outline-line) ring-inset"
+/**
+ * Date chips are at least as wide as the widest day without a year ("31 May", 75 px also in bold), so
+ * "4 Dec" and "10 Dec" are the same size. A day with a year ("30 Sep 2027") is wider.
+ */
+const DATE_WIDTH = "min-w-19"
 
 export function DueDate({ task, today }: { task: Pick<Task, "due" | "status">; today: string }) {
   if (!task.due) return null
@@ -100,7 +105,7 @@ export function DueDate({ task, today }: { task: Pick<Task, "due" | "status">; t
   const dueToday = isOpen(task) && task.due === today
   return (
     <span
-      className={`${CHIP} whitespace-nowrap ${
+      className={`${CHIP} ${DATE_WIDTH} whitespace-nowrap ${
         overdue
           ? "bg-(--danger-bg) font-medium text-(--danger-fg)"
           : dueToday
@@ -167,7 +172,7 @@ function DateChip({
 }) {
   return (
     <span
-      className={`${CHIP} ${OUTLINED} whitespace-nowrap text-(--outline-fg) tabular-nums`}
+      className={`${CHIP} ${OUTLINED} ${DATE_WIDTH} whitespace-nowrap text-(--outline-fg) tabular-nums`}
       title={`${label} ${formatDateTime(value)}`}
     >
       <svg aria-hidden viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
