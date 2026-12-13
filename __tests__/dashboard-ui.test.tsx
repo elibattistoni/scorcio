@@ -102,6 +102,27 @@ describe("TaskList", () => {
     expect(screen.getByText("Frost date markers")).toBeInTheDocument()
   })
 
+  it("puts the cursor in the search box on Ctrl+F (⌘F on a Mac), with its text selected", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const search = await screen.findByRole<HTMLInputElement>("searchbox", { name: "Search tasks by name" })
+    expect(search).toHaveAttribute("aria-keyshortcuts", "Control+f")
+    expect(screen.getByText("Ctrl+F")).toBeInTheDocument()
+    fireEvent.change(search, { target: { value: "frost" } })
+    expect(screen.queryByText("Ctrl+F")).not.toBeInTheDocument()
+    search.blur()
+
+    const press = () => fireEvent.keyDown(window, { key: "f", code: "KeyF", ctrlKey: true })
+    expect(press()).toBe(false) // handled: the browser's find doesn't open
+    expect(search).toHaveFocus()
+    expect([search.selectionStart, search.selectionEnd]).toEqual([0, 5])
+
+    // While a task window makes the list inert, the key is left to the browser.
+    search.blur()
+    search.closest("div")!.setAttribute("inert", "")
+    expect(press()).toBe(true)
+    expect(search).not.toHaveFocus()
+  })
+
   it("searches task names from the box above the list, keeping a matching subtask's parent", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const search = await screen.findByRole("searchbox", { name: "Search tasks by name" })

@@ -26,6 +26,7 @@ export type ShortcutId =
   | "next-tab"
   | "previous-tab"
   | "close-tab"
+  | "search-tasks"
   | "reload"
   | "back"
   | "forward"
@@ -86,6 +87,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "close-tab",
     label: "Close the tab (the last one goes back to the Dashboard)",
     keys: [{ mod: true, key: "w", code: "KeyW" }],
+    handler: "page",
+  },
+  {
+    id: "search-tasks",
+    label: "Search the tasks (a project's List tab; elsewhere the key does what it always does)",
+    keys: [{ mod: true, key: "f", code: "KeyF" }],
     handler: "page",
   },
   { id: "reload", label: "Reload", keys: [{ mod: true, key: "r", code: "KeyR" }], handler: "desktop-menu" },
