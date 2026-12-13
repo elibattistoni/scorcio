@@ -267,7 +267,7 @@ describe("Project page", () => {
     expect(screen.getByRole("checkbox", { name: "Hide done" })).not.toBeChecked()
   })
 
-  it("keeps the search text when switching tabs, and shows closed blockers only while a focus needs them", async () => {
+  it("keeps the search text when switching tabs, and shows a focused closed blocker only while the focus lasts", async () => {
     const source = createDemoSource()
     const page = (tab: "list" | "graph") => (
       <SourceProvider source={source}>
@@ -289,10 +289,9 @@ describe("Project page", () => {
     navigation.pathname = "/project/graph"
     rerender(page("graph"))
     fireEvent.click(showClosed())
-    // Open in graph on a hidden closed blocker (Month grid component) shows the closed blockers...
+    // Open in graph on a hidden closed blocker (Month grid component) shows its card...
     navigation.search = "id=garden&focus=g1a"
     rerender(page("graph"))
-    expect(showClosed()).toBeChecked()
     expect(screen.getByRole("link", { name: /^Month grid component/ })).toBeInTheDocument()
 
     navigation.pathname = "/project"
@@ -301,7 +300,7 @@ describe("Project page", () => {
     expect(screen.getByRole("searchbox", { name: "Search tasks by name" })).toHaveValue("frost")
     expect(screen.queryByText("Rain forecast on the dashboard")).not.toBeInTheDocument()
 
-    // ...for as long as that focus lasts: the saved choice is still off.
+    // ...for as long as that focus lasts; the saved choice stays off.
     navigation.pathname = "/project/graph"
     rerender(page("graph"))
     expect(showClosed()).not.toBeChecked()
@@ -365,7 +364,7 @@ describe("Project graph", () => {
     expect(screen.getByRole("link", { name: /^Weather service client/ })).not.toHaveClass("border-amber-500")
   })
 
-  it("shows closed blockers again when ?focus= names a closed one", async () => {
+  it("keeps a closed blocker ?focus= names on the graph while closed blockers are hidden", async () => {
     const source = createDemoSource()
     const graph = () => (
       <SourceProvider source={source}>
@@ -383,11 +382,15 @@ describe("Project graph", () => {
 
     navigation.search = "id=garden&focus=g1a"
     rerender(graph())
-    expect(showClosed).toBeChecked()
     expect(screen.getByRole("link", { name: /^Month grid component/ })).toHaveClass("border-amber-500")
+    // The saved choice is untouched, and ticking and unticking it leaves the focused card in place.
+    expect(showClosed).not.toBeChecked()
+    fireEvent.click(showClosed)
+    fireEvent.click(showClosed)
+    expect(screen.getByRole("link", { name: /^Month grid component/ })).toBeInTheDocument()
   })
 
-  it("leaves Show closed blockers alone for a closed task the graph shows anyway, and lets it be unticked", async () => {
+  it("leaves Show closed blockers alone for a focused closed milestone, whose lane shows anyway", async () => {
     const demo = createDemoSource()
     // Weather release done, with open sub-tasks: its lane shows whatever the checkbox says.
     const source: DataSource = {
@@ -412,13 +415,8 @@ describe("Project graph", () => {
     navigation.search = "id=garden&focus=g10"
     rerender(graph())
     expect(showClosed).not.toBeChecked()
-
-    // A focus that did show them: unticking hides them again, focus or not.
-    navigation.search = "id=garden&focus=g1a"
-    rerender(graph())
-    expect(showClosed).toBeChecked()
-    fireEvent.click(showClosed)
-    expect(showClosed).not.toBeChecked()
+    // Its lane header, shown although the milestone is done.
+    expect(document.querySelector('[data-graph-task="g10"] a')).toHaveTextContent("Weather release: R0.2")
     expect(screen.queryByRole("link", { name: /^Month grid component/ })).not.toBeInTheDocument()
   })
 

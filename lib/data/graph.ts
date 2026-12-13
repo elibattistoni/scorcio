@@ -109,10 +109,14 @@ function cardOrder(a: GraphCard, b: GraphCard): number {
   )
 }
 
+/**
+ * `showClosed`: draw the closed tasks that block an open one. `include`: a closed blocker drawn even
+ * when they are hidden (the task "Open in graph" points at), so it is there whatever the checkbox says.
+ */
 export function buildProjectGraph(
   tasks: Task[],
   projectId: string,
-  { showClosed = true }: { showClosed?: boolean } = {},
+  { showClosed = true, include = null }: { showClosed?: boolean; include?: string | null } = {},
 ): ProjectGraph {
   const byId = new Map(tasks.map(t => [t.id, t]))
   const own = tasks.filter(t => t.projectId === projectId)
@@ -220,7 +224,8 @@ export function buildProjectGraph(
   }
 
   // Cards, closed blockers only when shown.
-  const shownClosed = showClosed ? [...closedBlockers.values()] : []
+  const included = include === null ? undefined : closedBlockers.get(include)
+  const shownClosed = showClosed ? [...closedBlockers.values()] : included ? [included] : []
   const cards: GraphCard[] = [...openCards, ...shownClosed].map(task => ({
     task,
     ...laneOf(task),

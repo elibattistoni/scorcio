@@ -16,7 +16,6 @@ import {
   GRAPH,
   graphGeometry,
   NO_MILESTONE,
-  showsTask,
   type GraphCard,
   type GraphEdge,
   type GraphLane,
@@ -92,33 +91,15 @@ function usePlacedBoxes(container: React.RefObject<HTMLElement | null>) {
 export function ProjectGraphView({ projectId }: { projectId: string }) {
   const { workspace, status } = useData()
   // Kept per project while the app is open, so it survives a switch to the List or Docs tab.
-  const [storedShowClosed, setStoredShowClosed] = useViewOption(`graph:${projectId}:showClosed`, true)
+  const [showClosed, setShowClosed] = useViewOption(`graph:${projectId}:showClosed`, true)
   const params = useSearchParams()
-  // The task to scroll to and highlight, once the tasks are there to find it among.
+  // The task to scroll to and highlight, once the tasks are there to find it among. A closed blocker
+  // in focus is a card even while closed blockers are hidden: built into the graph from the current
+  // data, so a refresh that closes the focused task keeps its card, and the saved choice is untouched.
   const focus = status === "ready" ? params.get(FOCUS_PARAM) : null
-  // A closed blocker is a card only while closed blockers are shown. A focus on one that is hidden
-  // shows them for as long as that focus lasts, without changing the saved choice. Decided once per
-  // new focus, while rendering (React's way to adjust state to a changed input), so the card is there
-  // in the first frame, and in React state only: a render React drops leaves nothing behind.
-  const [seenFocus, setSeenFocus] = useState<string | null>(null)
-  const [forcedFor, setForcedFor] = useState<string | null>(null)
-  if (focus !== seenFocus) {
-    setSeenFocus(focus)
-    const hiddenClosed =
-      focus !== null &&
-      !storedShowClosed &&
-      !showsTask(buildProjectGraph(workspace.tasks, projectId, { showClosed: false }), focus) &&
-      showsTask(buildProjectGraph(workspace.tasks, projectId, { showClosed: true }), focus)
-    setForcedFor(hiddenClosed ? focus : null)
-  }
-  const showClosed = storedShowClosed || (forcedFor !== null && forcedFor === focus)
-  const setShowClosed = (next: boolean) => {
-    setForcedFor(null)
-    setStoredShowClosed(next)
-  }
   const graph = useMemo(
-    () => buildProjectGraph(workspace.tasks, projectId, { showClosed }),
-    [workspace.tasks, projectId, showClosed],
+    () => buildProjectGraph(workspace.tasks, projectId, { showClosed, include: focus }),
+    [workspace.tasks, projectId, showClosed, focus],
   )
 
   if (status === "error") return null

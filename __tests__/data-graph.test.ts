@@ -39,7 +39,7 @@ function task(t: Partial<Task> & Pick<Task, "id">): Task {
   }
 }
 
-const place = (tasks: Task[], options?: { showClosed?: boolean }) => {
+const place = (tasks: Task[], options?: { showClosed?: boolean; include?: string }) => {
   const graph = buildProjectGraph(tasks, "p", options)
   const at = Object.fromEntries(graph.cards.map(c => [c.task.id, { lane: c.lane, column: c.column, row: c.row }]))
   return { graph, at }
@@ -165,6 +165,26 @@ describe("buildProjectGraph: columns", () => {
     expect(graph.closedBlockerCount).toBe(1)
     expect(graph.edges).toEqual([])
     expect(graph.hasLinks).toBe(true)
+  })
+
+  it("still draws the closed blocker `include` names, alone, while the others are hidden", () => {
+    const tasks = [
+      task({ id: "a", status: "done" }),
+      task({ id: "b", status: "done" }),
+      task({ id: "t", blockedBy: ["a", "b"] }),
+      task({ id: "unrelated", status: "done" }),
+    ]
+    const { graph, at } = place(tasks, { showClosed: false, include: "a" })
+    expect(at.a.column).toBe(DONE_COLUMN)
+    expect(at.b).toBeUndefined()
+    expect(graph.edges.map(e => e.from)).toEqual(["a"])
+    // A closed task that blocks nothing open isn't a card, included or not.
+    expect(place(tasks, { showClosed: false, include: "unrelated" }).at.unrelated).toBeUndefined()
+    // Rebuilt from new data (a refresh that closes the focused task), it stays a card.
+    const closedNow = [task({ id: "open", status: "todo" }), task({ id: "t2", blockedBy: ["open"] })]
+    expect(place(closedNow, { showClosed: false, include: "open" }).at.open.column).toBe(0)
+    closedNow[0] = { ...closedNow[0], status: "done" }
+    expect(place(closedNow, { showClosed: false, include: "open" }).at.open.column).toBe(DONE_COLUMN)
   })
 
   it("shows an open blocker of another project in its own lane, counted as column 0", () => {
