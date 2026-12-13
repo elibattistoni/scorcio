@@ -15,6 +15,8 @@ import { ViewOptionsProvider } from "@/components/dashboard/ViewOptions"
 import { SourceProvider } from "@/components/sources/SourceContext"
 import { createDemoSource } from "@/lib/data/demo-source"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
+import type { BodyBlock } from "@/lib/data/types"
+import { PageBody } from "@/components/dashboard/PageBody"
 import { fixedSource, navigation, renderWithData } from "@/test/render-with-data"
 
 jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data").navigationMock())
@@ -1135,5 +1137,46 @@ describe("Doc window", () => {
     unmount()
     renderWithData(<DocWindow docId="d-garden-log" />, read(true))
     expect(await screen.findByText(/Part of this doc couldn't be read from Notion/)).toBeInTheDocument()
+  })
+})
+
+describe("Links in a description", () => {
+  const known = "0123456789abcdef0123456789abcdef"
+  const unknown = "fedcba9876543210fedcba9876543210"
+  /** The demo data, plus a task whose ID looks like Notion's, so a Notion link can point at it. */
+  const withNotionTask = (): DataSource => {
+    const demo = createDemoSource()
+    return {
+      ...demo,
+      loadWorkspace: async () => {
+        const w = await demo.loadWorkspace()
+        const g7 = w.tasks.find(t => t.id === "g7")!
+        return { ...w, tasks: [...w.tasks, { ...g7, id: known, name: "A linked task" }] }
+      },
+    }
+  }
+  const blocks: BodyBlock[] = [
+    {
+      kind: "paragraph",
+      text: [
+        { text: "the linked task", href: `https://app.notion.com/p/${known}` },
+        { text: " and " },
+        { text: "a page Scorcio doesn't have", href: `https://app.notion.com/p/${unknown}` },
+      ],
+      children: [],
+    },
+  ]
+
+  it("opens a task the app knows in its window, and any other page in the browser", async () => {
+    navigation.pathname = "/project"
+    navigation.search = "id=garden&task=g1"
+    renderWithData(<PageBody blocks={blocks} />, withNotionTask())
+    // A plain link until the workspace has loaded, then one to the task's window.
+    const inApp = () => screen.getByRole("link", { name: "the linked task" })
+    await waitFor(() => expect(inApp()).toHaveAttribute("href", `/project?id=garden&task=${known}`))
+    expect(inApp()).not.toHaveAttribute("target")
+    const outside = screen.getByRole("link", { name: "a page Scorcio doesn't have" })
+    expect(outside).toHaveAttribute("href", `https://app.notion.com/p/${unknown}`)
+    expect(outside).toHaveAttribute("target", "_blank")
   })
 })

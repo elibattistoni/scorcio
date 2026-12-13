@@ -4,7 +4,7 @@ import { DocsList, ProjectHeader } from "@/components/dashboard/ProjectViews"
 import { TaskList } from "@/components/dashboard/TaskList"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { createDemoSource } from "@/lib/data/demo-source"
-import { notionPageUrl } from "@/lib/data/links"
+import { notionPageIdOf, notionPageUrl } from "@/lib/data/links"
 import type { DataSource } from "@/lib/data/source"
 import { demoUrl } from "@/components/dashboard/CopyLinkButton"
 import { DataProvider } from "@/components/dashboard/DataProvider"
@@ -26,6 +26,28 @@ beforeAll(() => {
 beforeEach(() => {
   navigation.reset()
   writeText.mockReset().mockResolvedValue(undefined)
+})
+
+describe("notionPageIdOf", () => {
+  const id = "426542b5bc6e81a3badfcd3070836a32"
+  it.each([
+    `https://app.notion.com/p/${id}`,
+    `https://app.notion.com/${id}?pvs=204`,
+    `https://www.notion.so/workspace/Copy-link-to-a-task-${id}#4265`,
+    `https://notion.so/426542B5-BC6E-81A3-BADF-CD3070836A32`,
+  ])("reads the page ID from %s", href => {
+    expect(notionPageIdOf(href)).toBe(id)
+  })
+
+  it.each([
+    "https://github.com/elibattistoni/scorcio/pull/59",
+    `https://example.com/${id}`,
+    `http://app.notion.com/p/${id}`,
+    "https://app.notion.com/p/not-an-id",
+    "not a url",
+  ])("finds no Notion page in %s", href => {
+    expect(notionPageIdOf(href)).toBeNull()
+  })
 })
 
 describe("notionPageUrl", () => {
