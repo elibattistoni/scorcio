@@ -208,17 +208,48 @@ export interface ListFilters {
   priorities: Priority[]
   tags: Tag[]
   hideDone: boolean
+  /** The search box: words the task's name must contain (see matchesQuery). */
+  query: string
 }
 
-export const NO_FILTERS: ListFilters = { statuses: [], releases: [], priorities: [], tags: [], hideDone: false }
+export const NO_FILTERS: ListFilters = {
+  statuses: [],
+  releases: [],
+  priorities: [],
+  tags: [],
+  hideDone: false,
+  query: "",
+}
 
 export function hasActiveFilters(f: ListFilters): boolean {
-  return f.hideDone || f.statuses.length + f.releases.length + f.priorities.length + f.tags.length > 0
+  return (
+    f.hideDone ||
+    f.query.trim() !== "" ||
+    f.statuses.length + f.releases.length + f.priorities.length + f.tags.length > 0
+  )
+}
+
+/** Lowercase, without accents, so "perche" finds "Perché" and "SC-7" finds "sc-71". */
+const fold = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+
+/**
+ * True when the name contains every word of the query, in any order, ignoring case and accents
+ * ("frost alert" finds "Frost alerts on the phone"). An empty query matches every name.
+ */
+export function matchesQuery(name: string, query: string): boolean {
+  const words = fold(query).split(/\s+/).filter(Boolean)
+  const folded = fold(name)
+  return words.every(w => folded.includes(w))
 }
 
 /** Values inside one filter are OR-ed; the filters are AND-ed. An empty filter matches everything. */
 export function matchesFilters(task: Task, f: ListFilters): boolean {
   if (f.hideDone && !isOpen(task)) return false
+  if (!matchesQuery(task.name, f.query)) return false
   if (f.statuses.length > 0 && !f.statuses.includes(task.status)) return false
   if (f.releases.length > 0 && (task.release === null || !f.releases.includes(task.release))) return false
   if (f.priorities.length > 0 && (task.priority === null || !f.priorities.includes(task.priority))) return false

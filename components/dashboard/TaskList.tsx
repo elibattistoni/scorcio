@@ -2,7 +2,7 @@
 
 // The project's List tab: tasks grouped by status, subtasks nested and collapsible,
 // sort by priority, due date or creation date (either way round), filters (status, release, priority,
-// tags) and "hide done".
+// tags), "hide done" and a search by task name.
 
 import { useEffect, useId, useRef, useState } from "react"
 import {
@@ -42,6 +42,7 @@ export function TaskList({ projectId }: { projectId: string }) {
 
   const projectTasks = workspace.tasks.filter(t => t.projectId === projectId)
   const groups = buildListGroups(projectTasks, filters, sortBy, direction)
+  const searching = filters.query.trim() !== ""
   const shown = groups.reduce((n, g) => n + g.rows.reduce((m, r) => m + 1 + r.children.length, 0), 0)
 
   const toggle = (id: string) => {
@@ -111,6 +112,7 @@ export function TaskList({ projectId }: { projectId: string }) {
           <DirectionButton sortBy={sortBy} direction={direction} onChange={setDirection} />
         </div>
       </div>
+      <SearchBox value={filters.query} onChange={query => setFilters({ ...filters, query })} />
 
       {status === "error" ? null : status === "loading" ? (
         <SkeletonRows />
@@ -119,7 +121,7 @@ export function TaskList({ projectId }: { projectId: string }) {
           Tasks added in Notion show up here when you come back to this window, or press ⌘R.
         </EmptyState>
       ) : groups.length === 0 ? (
-        <EmptyState title="No tasks match these filters">
+        <EmptyState title={searching ? `No tasks match “${filters.query.trim()}”` : "No tasks match these filters"}>
           <button type="button" onClick={() => setFilters(NO_FILTERS)} className="text-link hover:underline">
             Clear filters
           </button>
@@ -138,7 +140,8 @@ export function TaskList({ projectId }: { projectId: string }) {
               {/* .tree draws the connector lines (globals.css). */}
               <ul className="tree">
                 {g.rows.map(row => {
-                  const isCollapsed = collapsed.has(row.task.id)
+                  // While searching, every parent is open: its matching subtasks are what was searched for.
+                  const isCollapsed = !searching && collapsed.has(row.task.id)
                   const hasChildren = row.children.length > 0
                   return (
                     <li key={row.task.id}>
@@ -168,6 +171,36 @@ export function TaskList({ projectId }: { projectId: string }) {
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+/** The search by task name, just above the list. Esc empties it (the browser's own for type=search). */
+function SearchBox({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+  return (
+    <div className="relative mb-4">
+      <svg
+        aria-hidden
+        viewBox="0 0 16 16"
+        className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      >
+        <circle cx="7" cy="7" r="4.5" />
+        <path d="m10.5 10.5 3 3" />
+      </svg>
+      <input
+        type="search"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        placeholder="Search tasks by name"
+        aria-label="Search tasks by name"
+        spellCheck={false}
+        autoComplete="off"
+        className="w-full rounded-md border border-line bg-card py-1.5 pr-2.5 pl-8 text-sm outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-blue-500"
+      />
     </div>
   )
 }

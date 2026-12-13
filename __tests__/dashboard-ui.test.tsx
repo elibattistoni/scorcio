@@ -100,6 +100,24 @@ describe("TaskList", () => {
     expect(screen.getByText("Frost date markers")).toBeInTheDocument()
   })
 
+  it("searches task names from the box above the list, keeping a matching subtask's parent", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const search = await screen.findByRole("searchbox", { name: "Search tasks by name" })
+    fireEvent.change(search, { target: { value: "frost" } })
+    expect(screen.getByText("Frost date markers")).toBeInTheDocument()
+    expect(screen.getByText("Frost alerts on the phone")).toBeInTheDocument()
+    // The parent of a matching subtask stays, for context.
+    expect(screen.getByText("Planting calendar view")).toBeInTheDocument()
+    expect(screen.queryByText("Rain forecast on the dashboard")).not.toBeInTheDocument()
+
+    fireEvent.change(search, { target: { value: "nothing like this" } })
+    expect(screen.getByText("No tasks match “nothing like this”")).toBeInTheDocument()
+    // The empty state's own Clear filters (the toolbar has one too) empties the box.
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear filters" }).at(-1)!)
+    expect(search).toHaveValue("")
+    expect(screen.getByText("Rain forecast on the dashboard")).toBeInTheDocument()
+  })
+
   it("shows an empty state with a way out when no task matches the filters", async () => {
     renderWithData(<TaskList projectId="homelab" />)
     await screen.findByText("Back up the NAS to an external disk")
