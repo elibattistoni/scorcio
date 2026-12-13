@@ -27,6 +27,12 @@ describe("pageShortcutFor", () => {
     expect(pageShortcutFor(press({ key: "w", code: "KeyW", metaKey: true }), true)).toBe("close-tab")
   })
 
+  it("finds ⌘F (Ctrl+F elsewhere) for the task search, but not with Shift", () => {
+    expect(pageShortcutFor(press({ key: "f", code: "KeyF", metaKey: true }), true)).toBe("search-tasks")
+    expect(pageShortcutFor(press({ key: "f", code: "KeyF", ctrlKey: true }), false)).toBe("search-tasks")
+    expect(pageShortcutFor(press({ key: "F", code: "KeyF", metaKey: true, shiftKey: true }), true)).toBeNull()
+  })
+
   it("matches ⌘⇧] although Shift turns the key into }", () => {
     const e = press({ key: "}", code: "BracketRight", metaKey: true, shiftKey: true })
     expect(pageShortcutFor(e, true)).toBe("next-tab")

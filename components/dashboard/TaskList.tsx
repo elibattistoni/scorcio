@@ -4,7 +4,7 @@
 // sort by priority, due date or creation date (either way round), filters (status, release, priority,
 // tags), "hide done" and a search by task name.
 
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import {
   buildListGroups,
   DEFAULT_DIRECTION,
@@ -15,6 +15,7 @@ import {
   type SortDirection,
 } from "@/lib/data/tasks"
 import { PRIORITIES, RELEASES, STATUSES, TAGS } from "@/lib/data/types"
+import { ariaBinding, formatBinding, isMac, pageShortcutFor, shortcut } from "@/lib/shortcuts"
 import { useData } from "./DataProvider"
 import { EmptyState, SkeletonRows } from "./Skeleton"
 import { Select } from "./Select"
@@ -181,7 +182,29 @@ export function TaskList({ projectId }: { projectId: string }) {
 }
 
 /** The search by task name, just above the list. Esc empties it (the browser's own for type=search). */
+const SEARCH = shortcut("search-tasks").keys[0]
+const noSubscription = () => () => {}
+
+/**
+ * ⌘F (Ctrl+F elsewhere) puts the cursor in the box and selects its text, but only while the box can be
+ * used: not while a task or doc window makes the List behind it inert, where the key does what it
+ * always does (the browser's find).
+ */
 function SearchBox({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const box = input.current
+      if (e.defaultPrevented || !box || box.closest("[inert]") || pageShortcutFor(e) !== "search-tasks") return
+      e.preventDefault()
+      box.focus()
+      box.select()
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [])
+  // The platform is known only in the browser: the page built ahead of time says Ctrl until hydration.
+  const mac = useSyncExternalStore(noSubscription, isMac, () => false)
   return (
     <div className="relative mb-4">
       <svg
@@ -197,15 +220,26 @@ function SearchBox({ value, onChange }: { value: string; onChange: (next: string
         <path d="m10.5 10.5 3 3" />
       </svg>
       <input
+        ref={input}
         type="search"
         value={value}
         onChange={e => onChange(e.target.value)}
         placeholder="Search tasks by name"
         aria-label="Search tasks by name"
+        aria-keyshortcuts={ariaBinding(SEARCH, mac)}
         spellCheck={false}
         autoComplete="off"
-        className="w-full rounded-md border border-line bg-card py-1.5 pr-2.5 pl-8 text-sm outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-blue-500"
+        className="peer w-full rounded-md border border-line bg-card py-1.5 pr-2.5 pl-8 text-sm outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-blue-500"
       />
+      {/* The hint, while the box is empty and not in use; the screen reader has aria-keyshortcuts. */}
+      {value === "" && (
+        <kbd
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded border border-line px-1.5 font-sans text-xs text-muted peer-focus:hidden"
+        >
+          {formatBinding(SEARCH, mac)}
+        </kbd>
+      )}
     </div>
   )
 }
