@@ -1,6 +1,7 @@
 import { Suspense } from "react"
 import { DataProvider, HydrationMark } from "@/components/dashboard/DataProvider"
 import { AppShell, ShellPlaceholder } from "@/components/dashboard/Shell"
+import { ViewOptionsProvider } from "@/components/dashboard/ViewOptions"
 
 // Shared by both builds. The data comes from the source the root layout chose (Notion or demo).
 // The shell reads the query string (?id=, ?task=), which a page built ahead of time only knows in
@@ -10,7 +11,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <DataProvider waitForHydration>
       <Suspense fallback={<ShellPlaceholder />}>
         <HydrationMark />
-        <AppShell>{children}</AppShell>
+        {/* Above the pages, so a project's view options outlive a switch between its tabs. */}
+        <ViewOptionsProvider>
+          <AppShell>{children}</AppShell>
+        </ViewOptionsProvider>
       </Suspense>
     </DataProvider>
   )

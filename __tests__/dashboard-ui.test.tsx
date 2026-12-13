@@ -11,6 +11,7 @@ import { TaskList } from "@/components/dashboard/TaskList"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { DocWindow } from "@/components/dashboard/DocWindow"
 import { DataProvider } from "@/components/dashboard/DataProvider"
+import { ViewOptionsProvider } from "@/components/dashboard/ViewOptions"
 import { SourceProvider } from "@/components/sources/SourceContext"
 import { createDemoSource } from "@/lib/data/demo-source"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
@@ -189,6 +190,45 @@ describe("Project page", () => {
       else expect(content).toHaveClass("max-w-5xl")
     },
   )
+
+  it("keeps Hide done and Show closed blockers per project when switching tabs", async () => {
+    const source = createDemoSource()
+    const page = (tab: "list" | "graph") => (
+      <SourceProvider source={source}>
+        <DataProvider>
+          <ViewOptionsProvider>
+            <ProjectPage tab={tab} />
+          </ViewOptionsProvider>
+        </DataProvider>
+      </SourceProvider>
+    )
+    navigation.pathname = "/project"
+    navigation.search = "id=garden"
+    const { rerender } = render(page("list"))
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Hide done" }))
+
+    navigation.pathname = "/project/graph"
+    rerender(page("graph"))
+    const showClosed = () => screen.getByRole("checkbox", { name: /Show closed blockers/ })
+    expect(showClosed()).toBeChecked()
+    fireEvent.click(showClosed())
+
+    navigation.pathname = "/project"
+    rerender(page("list"))
+    expect(screen.getByRole("checkbox", { name: "Hide done" })).toBeChecked()
+    expect(screen.queryByRole("region", { name: /^done/ })).not.toBeInTheDocument()
+
+    navigation.pathname = "/project/graph"
+    rerender(page("graph"))
+    expect(showClosed()).not.toBeChecked()
+
+    // Another project has its own options.
+    navigation.pathname = "/project"
+    navigation.search = "id=recipes"
+    rerender(page("list"))
+    expect(await screen.findByRole("heading", { level: 1, name: "Recipe Box" })).toBeInTheDocument()
+    expect(screen.getByRole("checkbox", { name: "Hide done" })).not.toBeChecked()
+  })
 
   it("says so when the project doesn't exist", async () => {
     navigation.pathname = "/project"

@@ -35,10 +35,13 @@ export function ProjectPage({ tab }: { tab: ProjectTab }) {
     // sideways with every step.
     <div>
       <ProjectHeader projectId={id} tab={tab} />
+      {/* key: a view mounts again for another project, so it loads that project's view options. */}
       {tab === "graph" ? (
-        <ProjectGraphView projectId={id} />
+        <ProjectGraphView key={id} projectId={id} />
       ) : (
-        <div className="max-w-5xl">{tab === "list" ? <TaskList projectId={id} /> : <DocsList projectId={id} />}</div>
+        <div className="max-w-5xl">
+          {tab === "list" ? <TaskList key={id} projectId={id} /> : <DocsList projectId={id} />}
+        </div>
       )}
     </div>
   )

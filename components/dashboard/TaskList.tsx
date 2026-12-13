@@ -20,6 +20,7 @@ import { EmptyState, SkeletonRows } from "./Skeleton"
 import { Select } from "./Select"
 import { StatusPill } from "./TaskBits"
 import { TaskRow } from "./TaskRow"
+import { useViewOption } from "./ViewOptions"
 
 /** What comes first in each sort and direction, for the direction button's name. */
 const FIRST: Record<SortBy, Record<SortDirection, string>> = {
@@ -30,22 +31,25 @@ const FIRST: Record<SortBy, Record<SortDirection, string>> = {
 
 export function TaskList({ projectId }: { projectId: string }) {
   const { workspace, status } = useData()
-  const [filters, setFilters] = useState<ListFilters>(NO_FILTERS)
-  const [sortBy, setSortBy] = useState<SortBy>("priority")
-  const [direction, setDirection] = useState<SortDirection>(DEFAULT_DIRECTION.priority)
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
+  // Kept per project while the app is open, so they survive a switch to the Graph or Docs tab.
+  const [filters, setFilters] = useViewOption<ListFilters>(`list:${projectId}:filters`, NO_FILTERS)
+  const [sortBy, setSortBy] = useViewOption<SortBy>(`list:${projectId}:sort`, "priority")
+  const [direction, setDirection] = useViewOption<SortDirection>(
+    `list:${projectId}:direction`,
+    DEFAULT_DIRECTION.priority,
+  )
+  const [collapsed, setCollapsed] = useViewOption<ReadonlySet<string>>(`list:${projectId}:collapsed`, new Set())
 
   const projectTasks = workspace.tasks.filter(t => t.projectId === projectId)
   const groups = buildListGroups(projectTasks, filters, sortBy, direction)
   const shown = groups.reduce((n, g) => n + g.rows.reduce((m, r) => m + 1 + r.children.length, 0), 0)
 
-  const toggle = (id: string) =>
-    setCollapsed(c => {
-      const next = new Set(c)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+  const toggle = (id: string) => {
+    const next = new Set(collapsed)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setCollapsed(next)
+  }
 
   return (
     <div>
