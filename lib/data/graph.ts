@@ -89,6 +89,11 @@ export interface ProjectGraph {
   hasLinks: boolean
 }
 
+/** True when the graph shows the task: as one of its project's cards, or as a milestone's lane. */
+export function showsTask(graph: ProjectGraph, taskId: string): boolean {
+  return graph.cards.some(c => c.task.id === taskId && !c.external) || graph.lanes.some(l => l.key === taskId)
+}
+
 const STATUS_RANK: Record<string, number> = { "in progress": 0, todo: 1 }
 const PRIORITY_RANK = (t: Task) =>
   t.priority === null ? PRIORITIES.indexOf("normal") + 0.5 : PRIORITIES.indexOf(t.priority)
@@ -104,10 +109,14 @@ function cardOrder(a: GraphCard, b: GraphCard): number {
   )
 }
 
+/**
+ * `showClosed`: draw the closed tasks that block an open one. `include`: a closed blocker drawn even
+ * when they are hidden (the task "Open in graph" points at), so it is there whatever the checkbox says.
+ */
 export function buildProjectGraph(
   tasks: Task[],
   projectId: string,
-  { showClosed = true }: { showClosed?: boolean } = {},
+  { showClosed = true, include = null }: { showClosed?: boolean; include?: string | null } = {},
 ): ProjectGraph {
   const byId = new Map(tasks.map(t => [t.id, t]))
   const own = tasks.filter(t => t.projectId === projectId)
@@ -215,7 +224,8 @@ export function buildProjectGraph(
   }
 
   // Cards, closed blockers only when shown.
-  const shownClosed = showClosed ? [...closedBlockers.values()] : []
+  const included = include === null ? undefined : closedBlockers.get(include)
+  const shownClosed = showClosed ? [...closedBlockers.values()] : included ? [included] : []
   const cards: GraphCard[] = [...openCards, ...shownClosed].map(task => ({
     task,
     ...laneOf(task),

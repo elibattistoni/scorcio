@@ -15,6 +15,8 @@ import { ViewOptionsProvider } from "@/components/dashboard/ViewOptions"
 import { SourceProvider } from "@/components/sources/SourceContext"
 import { createDemoSource } from "@/lib/data/demo-source"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
+import type { BodyBlock } from "@/lib/data/types"
+import { PageBody } from "@/components/dashboard/PageBody"
 import { fixedSource, navigation, renderWithData } from "@/test/render-with-data"
 
 jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data").navigationMock())
@@ -98,6 +100,41 @@ describe("TaskList", () => {
     expect(screen.queryByRole("region", { name: /^done/ })).not.toBeInTheDocument()
     expect(screen.queryByText("Month grid component")).not.toBeInTheDocument()
     expect(screen.getByText("Frost date markers")).toBeInTheDocument()
+  })
+
+  it("searches task names from the box above the list, keeping a matching subtask's parent", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const search = await screen.findByRole("searchbox", { name: "Search tasks by name" })
+    fireEvent.change(search, { target: { value: "frost" } })
+    expect(screen.getByText("Frost date markers")).toBeInTheDocument()
+    expect(screen.getByText("Frost alerts on the phone")).toBeInTheDocument()
+    // The parent of a matching subtask stays, for context.
+    expect(screen.getByText("Planting calendar view")).toBeInTheDocument()
+    expect(screen.queryByText("Rain forecast on the dashboard")).not.toBeInTheDocument()
+
+    // No collapse button while the search keeps the parents open.
+    expect(screen.queryByRole("button", { name: /Collapse .* of Planting calendar view/ })).not.toBeInTheDocument()
+
+    fireEvent.change(search, { target: { value: "nothing like this" } })
+    expect(screen.getByText("No tasks match “nothing like this”")).toBeInTheDocument()
+    // Heard while typing in the box.
+    expect(screen.getByRole("status")).toHaveTextContent("No tasks match")
+    // The empty state's own Clear filters (the toolbar has one too) empties the box.
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear filters" }).at(-1)!)
+    expect(search).toHaveValue("")
+    expect(screen.getByText("Rain forecast on the dashboard")).toBeInTheDocument()
+  })
+
+  it("keeps a collapsed parent collapsed after a search", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    fireEvent.click(await screen.findByRole("button", { name: /Collapse .* of Planting calendar view/ }))
+    expect(screen.queryByText("Frost date markers")).not.toBeInTheDocument()
+    const search = screen.getByRole("searchbox", { name: "Search tasks by name" })
+    fireEvent.change(search, { target: { value: "frost" } })
+    expect(screen.getByText("Frost date markers")).toBeInTheDocument()
+    fireEvent.change(search, { target: { value: "" } })
+    expect(screen.queryByText("Frost date markers")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Expand .* of Planting calendar view/ })).toBeInTheDocument()
   })
 
   it("shows an empty state with a way out when no task matches the filters", async () => {
@@ -230,6 +267,46 @@ describe("Project page", () => {
     expect(screen.getByRole("checkbox", { name: "Hide done" })).not.toBeChecked()
   })
 
+  it("keeps the search text when switching tabs, and shows a focused closed blocker only while the focus lasts", async () => {
+    const source = createDemoSource()
+    const page = (tab: "list" | "graph") => (
+      <SourceProvider source={source}>
+        <DataProvider>
+          <ViewOptionsProvider>
+            <ProjectPage tab={tab} />
+          </ViewOptionsProvider>
+        </DataProvider>
+      </SourceProvider>
+    )
+    const showClosed = () => screen.getByRole("checkbox", { name: /Show closed blockers/ })
+    navigation.pathname = "/project"
+    navigation.search = "id=garden"
+    const { rerender } = render(page("list"))
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Search tasks by name" }), {
+      target: { value: "frost" },
+    })
+
+    navigation.pathname = "/project/graph"
+    rerender(page("graph"))
+    fireEvent.click(showClosed())
+    // Open in graph on a hidden closed blocker (Month grid component) shows its card...
+    navigation.search = "id=garden&focus=g1a"
+    rerender(page("graph"))
+    expect(screen.getByRole("link", { name: /^Month grid component/ })).toBeInTheDocument()
+
+    navigation.pathname = "/project"
+    navigation.search = "id=garden"
+    rerender(page("list"))
+    expect(screen.getByRole("searchbox", { name: "Search tasks by name" })).toHaveValue("frost")
+    expect(screen.queryByText("Rain forecast on the dashboard")).not.toBeInTheDocument()
+
+    // ...for as long as that focus lasts; the saved choice stays off.
+    navigation.pathname = "/project/graph"
+    rerender(page("graph"))
+    expect(showClosed()).not.toBeChecked()
+    expect(screen.queryByRole("link", { name: /^Month grid component/ })).not.toBeInTheDocument()
+  })
+
   it("says so when the project doesn't exist", async () => {
     navigation.pathname = "/project"
     navigation.search = "id=nope"
@@ -268,6 +345,92 @@ describe("Project graph", () => {
     expect(screen.getByRole("link", { name: /^Frost alerts on the phone/ })).toHaveAccessibleName(
       expect.stringContaining("Waits on: Weather service client; Frost date markers."),
     )
+  })
+
+  it("scrolls to the task ?focus= names, focuses its card and highlights its border", async () => {
+    navigation.pathname = "/project/graph"
+    navigation.search = "id=garden&focus=g12"
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = jest.fn(function (this: Element) {
+      scrolled.push(this)
+    })
+    renderWithData(<ProjectGraphView projectId="garden" />)
+    const card = await screen.findByRole("link", { name: /^Frost alerts on the phone/ })
+    await waitFor(() => expect(card).toHaveFocus())
+    // The link itself, not its box: a milestone's lane can be taller than the window.
+    expect(scrolled).toEqual([card])
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    expect(card).toHaveClass("border-amber-500")
+    expect(screen.getByRole("link", { name: /^Weather service client/ })).not.toHaveClass("border-amber-500")
+  })
+
+  it("keeps a closed blocker ?focus= names on the graph while closed blockers are hidden", async () => {
+    const source = createDemoSource()
+    const graph = () => (
+      <SourceProvider source={source}>
+        <DataProvider>
+          <ProjectGraphView projectId="garden" />
+        </DataProvider>
+      </SourceProvider>
+    )
+    navigation.pathname = "/project/graph"
+    navigation.search = "id=garden"
+    const { rerender } = render(graph())
+    const showClosed = await screen.findByRole("checkbox", { name: /Show closed blockers/ })
+    fireEvent.click(showClosed)
+    expect(screen.queryByRole("link", { name: /^Month grid component/ })).not.toBeInTheDocument()
+
+    navigation.search = "id=garden&focus=g1a"
+    rerender(graph())
+    expect(screen.getByRole("link", { name: /^Month grid component/ })).toHaveClass("border-amber-500")
+    // The saved choice is untouched, and ticking and unticking it leaves the focused card in place.
+    expect(showClosed).not.toBeChecked()
+    fireEvent.click(showClosed)
+    fireEvent.click(showClosed)
+    expect(screen.getByRole("link", { name: /^Month grid component/ })).toBeInTheDocument()
+  })
+
+  it("leaves Show closed blockers alone for a focused closed milestone, whose lane shows anyway", async () => {
+    const demo = createDemoSource()
+    // Weather release done, with open sub-tasks: its lane shows whatever the checkbox says.
+    const source: DataSource = {
+      ...demo,
+      loadWorkspace: async () => {
+        const w = await demo.loadWorkspace()
+        return { ...w, tasks: w.tasks.map(t => (t.id === "g10" ? { ...t, status: "done" as const } : t)) }
+      },
+    }
+    const graph = () => (
+      <SourceProvider source={source}>
+        <DataProvider>
+          <ProjectGraphView projectId="garden" />
+        </DataProvider>
+      </SourceProvider>
+    )
+    navigation.pathname = "/project/graph"
+    navigation.search = "id=garden"
+    const { rerender } = render(graph())
+    const showClosed = await screen.findByRole("checkbox", { name: /Show closed blockers/ })
+    fireEvent.click(showClosed)
+    navigation.search = "id=garden&focus=g10"
+    rerender(graph())
+    expect(showClosed).not.toBeChecked()
+    // Its lane header, shown although the milestone is done.
+    expect(document.querySelector('[data-graph-task="g10"] a')).toHaveTextContent("Weather release: R0.2")
+    expect(screen.queryByRole("link", { name: /^Month grid component/ })).not.toBeInTheDocument()
+  })
+
+  it("draws the arrow under the mouse thicker and in the link colour, naming both ends", async () => {
+    const { container } = renderWithData(<ProjectGraphView projectId="garden" />)
+    await screen.findByRole("link", { name: /^Frost alerts on the phone/ })
+    const hit = container.querySelector('[data-edge="g11>g12"]')!
+    expect(hit).toHaveTextContent("Frost alerts on the phone waits on Weather service client")
+    const thick = () => container.querySelectorAll('path[stroke="var(--link)"][stroke-width="3"]')
+    expect(thick()).toHaveLength(0)
+    fireEvent.mouseEnter(hit)
+    expect(thick()).toHaveLength(1)
+    fireEvent.mouseLeave(hit)
+    expect(thick()).toHaveLength(0)
   })
 
   it("says a blocker from another project is outside the graph, not ready", async () => {
@@ -533,6 +696,25 @@ describe("Task window", () => {
     expect(within(panel).getByRole("note")).toHaveTextContent("only part of this task's dependencies")
     expect(within(panel).getByText("(status unknown)")).toBeInTheDocument()
     expect(within(panel).queryByText("(all done)")).not.toBeInTheDocument()
+  })
+
+  it("links the Dependencies panel to the task's card in the Graph tab, when the graph shows it", async () => {
+    const { unmount } = renderWithData(<TaskWindow taskId="g4" />)
+    const rail = await screen.findByRole("toolbar", { name: "Side panels" })
+    fireEvent.click(within(rail).getByRole("button", { name: /Dependencies/ }))
+    expect(
+      within(screen.getByRole("region", { name: "Dependencies" })).getByRole("link", { name: "Open in graph" }),
+    ).toHaveAttribute("href", "/project/graph?id=garden&focus=g4")
+    unmount()
+
+    // A done task that blocks nothing open has no card.
+    renderWithData(<TaskWindow taskId="g9" />)
+    fireEvent.click(
+      within(await screen.findByRole("toolbar", { name: "Side panels" })).getByRole("button", { name: /Dependencies/ }),
+    )
+    const panel = screen.getByRole("region", { name: "Dependencies" })
+    expect(within(panel).getByText("No dependencies.")).toBeInTheDocument()
+    expect(within(panel).queryByRole("link", { name: "Open in graph" })).not.toBeInTheDocument()
   })
 
   it("toggles side panels from the icons on its right edge", async () => {
@@ -1053,5 +1235,50 @@ describe("Doc window", () => {
     unmount()
     renderWithData(<DocWindow docId="d-garden-log" />, read(true))
     expect(await screen.findByText(/Part of this doc couldn't be read from Notion/)).toBeInTheDocument()
+  })
+})
+
+describe("Links in a description", () => {
+  const known = "0123456789abcdef0123456789abcdef"
+  const unknown = "fedcba9876543210fedcba9876543210"
+  /** The demo data, plus a task whose ID looks like Notion's, so a Notion link can point at it. */
+  const withNotionTask = (): DataSource => {
+    const demo = createDemoSource()
+    return {
+      ...demo,
+      loadWorkspace: async () => {
+        const w = await demo.loadWorkspace()
+        const g7 = w.tasks.find(t => t.id === "g7")!
+        return { ...w, tasks: [...w.tasks, { ...g7, id: known, name: "A linked task" }] }
+      },
+    }
+  }
+  const blocks: BodyBlock[] = [
+    {
+      kind: "paragraph",
+      text: [
+        { text: "the linked task", href: `https://app.notion.com/p/${known}` },
+        { text: " and " },
+        { text: "a page Scorcio doesn't have", href: `https://app.notion.com/p/${unknown}` },
+        { text: " and " },
+        { text: "a block in the linked task", href: `https://app.notion.com/p/${known}#${unknown}` },
+      ],
+      children: [],
+    },
+  ]
+
+  it("opens a task the app knows in its window, and any other page in the browser", async () => {
+    navigation.pathname = "/project"
+    navigation.search = "id=garden&task=g1"
+    renderWithData(<PageBody blocks={blocks} />, withNotionTask())
+    // A plain link until the workspace has loaded, then one to the task's window.
+    const inApp = () => screen.getByRole("link", { name: "the linked task" })
+    await waitFor(() => expect(inApp()).toHaveAttribute("href", `/project?id=garden&task=${known}`))
+    expect(inApp()).not.toHaveAttribute("target")
+    const outside = screen.getByRole("link", { name: "a page Scorcio doesn't have" })
+    expect(outside).toHaveAttribute("href", `https://app.notion.com/p/${unknown}`)
+    expect(outside).toHaveAttribute("target", "_blank")
+    // Only Notion can scroll to a block, so that link stays one to Notion.
+    expect(screen.getByRole("link", { name: "a block in the linked task" })).toHaveAttribute("target", "_blank")
   })
 })

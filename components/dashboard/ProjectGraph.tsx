@@ -3,8 +3,11 @@
 // The project's Graph tab: open tasks as cards in milestone lanes, ordered left to right by what they
 // wait on (Blocked by), with arrows from each blocker. Cards in one column can run in parallel.
 // The layout is computed in lib/data/graph.ts; this draws it with placed cards and one SVG layer.
+// ?focus=<task id> (the task window's "Open in graph") scrolls to that card and highlights it; a
+// hovered arrow is drawn thicker and in the link colour, so it can be followed through the others.
 
-import { useId, useLayoutEffect, useMemo, useRef } from "react"
+import { useSearchParams } from "next/navigation"
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   buildProjectGraph,
   edgePath,
@@ -19,6 +22,7 @@ import {
 } from "@/lib/data/graph"
 import { isOpen, openBlockers } from "@/lib/data/tasks"
 import type { Task } from "@/lib/data/types"
+import { FOCUS_PARAM } from "@/lib/routes"
 import { useData } from "./DataProvider"
 import { EmptyState, SkeletonRows } from "./Skeleton"
 import { DependencyBadge, PriorityFlag, STATUS_STYLE, TypeIcon } from "./TaskBits"
@@ -31,12 +35,23 @@ const EDGE_STYLE = {
   cross: { stroke: "var(--arrow-cross)", dash: undefined },
   closed: { stroke: "var(--arrow-closed)", dash: "4 4" },
   loop: { stroke: "var(--danger-fg)", dash: undefined },
+  /** The arrow under the mouse, whatever its kind: thicker and in the link colour. */
+  hover: { stroke: "var(--link)", dash: undefined },
 } as const
 type EdgeKind = keyof typeof EDGE_STYLE
 
-const edgeKind = (e: GraphEdge): EdgeKind => (e.loop ? "loop" : e.closed ? "closed" : e.crossLane ? "cross" : "open")
+const edgeKey = (e: GraphEdge) => `${e.from}>${e.to}`
+
+const edgeKind = (e: GraphEdge): Exclude<EdgeKind, "hover"> =>
+  e.loop ? "loop" : e.closed ? "closed" : e.crossLane ? "cross" : "open"
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+
+/** The card and the milestone lane "Open in graph" points at (?focus=). */
+// A thick border and a tint, not a ring: the card also gets focus, whose ring would hide one.
+const HIGHLIGHT_CARD = "border-2 border-amber-500 dark:border-amber-400"
+const HIGHLIGHT_FILL = "bg-amber-50 dark:bg-amber-950/40"
+const HIGHLIGHT_LANE = "bg-amber-50 dark:bg-amber-950/40"
 
 /** The header row's titles: the same style as the task window's panel titles. */
 const HEADING = "text-xs font-semibold tracking-wide text-muted uppercase"
@@ -77,9 +92,14 @@ export function ProjectGraphView({ projectId }: { projectId: string }) {
   const { workspace, status } = useData()
   // Kept per project while the app is open, so it survives a switch to the List or Docs tab.
   const [showClosed, setShowClosed] = useViewOption(`graph:${projectId}:showClosed`, true)
+  const params = useSearchParams()
+  // The task to scroll to and highlight, once the tasks are there to find it among. A closed blocker
+  // in focus is a card even while closed blockers are hidden: built into the graph from the current
+  // data, so a refresh that closes the focused task keeps its card, and the saved choice is untouched.
+  const focus = status === "ready" ? params.get(FOCUS_PARAM) : null
   const graph = useMemo(
-    () => buildProjectGraph(workspace.tasks, projectId, { showClosed }),
-    [workspace.tasks, projectId, showClosed],
+    () => buildProjectGraph(workspace.tasks, projectId, { showClosed, include: focus }),
+    [workspace.tasks, projectId, showClosed, focus],
   )
 
   if (status === "error") return null
@@ -117,12 +137,12 @@ export function ProjectGraphView({ projectId }: { projectId: string }) {
           order.
         </p>
       )}
-      <Graph graph={graph} />
+      <Graph graph={graph} focus={focus} />
     </div>
   )
 }
 
-function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
+function Graph({ graph, focus }: { graph: ReturnType<typeof buildProjectGraph>; focus: string | null }) {
   const { workspace } = useData()
   const geo = graphGeometry(graph)
   const byId = useMemo(() => new Map(workspace.tasks.map(t => [t.id, t])), [workspace.tasks])
@@ -174,6 +194,18 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
   const markerId = `graph${useId().replace(/[^\w-]/g, "")}`
   const root = useRef<HTMLDivElement>(null)
   usePlacedBoxes(root)
+  const [hovered, setHovered] = useState<string | null>(null)
+  const name = (id: string) => byId.get(id)?.name ?? ""
+
+  // Scroll the focused card's link (or the milestone's, at the top of its lane, which can be taller
+  // than the window) to the middle, sideways too, and focus it, so Tab goes on from there. After
+  // usePlacedBoxes has put the cards in place (a layout effect).
+  useEffect(() => {
+    if (focus === null) return
+    const target = root.current?.querySelector<HTMLElement>(`[data-graph-task="${CSS.escape(focus)}"] a`)
+    target?.scrollIntoView?.({ block: "center", inline: "center" })
+    target?.focus({ preventScroll: true })
+  }, [focus])
 
   return (
     <div ref={root} className="flex overflow-hidden rounded-xl border border-line bg-card">
@@ -190,6 +222,7 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
           <LaneHeader
             key={lane.key}
             lane={lane}
+            highlighted={lane.key === focus}
             height={geo.lanes[i].height}
             byRelease={graph.cards.filter(c => c.lane === lane.key && c.byRelease).length}
           />
@@ -232,25 +265,47 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
                 </marker>
               ))}
             </defs>
-            {graph.edges.map(e => {
-              const kind = edgeKind(e)
+            {/* The hovered arrow last, so it is drawn over the ones it crosses. */}
+            {[
+              ...graph.edges.filter(e => edgeKey(e) !== hovered),
+              ...graph.edges.filter(e => edgeKey(e) === hovered),
+            ].map(e => {
+              const kind = edgeKey(e) === hovered ? "hover" : edgeKind(e)
               return (
                 <path
-                  key={`${e.from}>${e.to}`}
+                  key={edgeKey(e)}
                   d={edgePath(geo.cards.get(e.from)!, geo.cards.get(e.to)!)}
                   fill="none"
                   stroke={EDGE_STYLE[kind].stroke}
-                  strokeWidth="1.5"
-                  strokeDasharray={EDGE_STYLE[kind].dash}
+                  strokeWidth={kind === "hover" ? 3 : 1.5}
+                  strokeDasharray={EDGE_STYLE[edgeKind(e)].dash}
                   markerEnd={`url(#${markerId}-${kind})`}
                 />
               )
             })}
+            {/* Wide invisible strokes over the arrows catch the mouse (the SVG itself lets it through
+                to the cards); the title names both ends as a tooltip. */}
+            {graph.edges.map(e => (
+              <path
+                key={`hit-${edgeKey(e)}`}
+                data-edge={edgeKey(e)}
+                d={edgePath(geo.cards.get(e.from)!, geo.cards.get(e.to)!)}
+                fill="none"
+                stroke="transparent"
+                strokeWidth="12"
+                pointerEvents="stroke"
+                onMouseEnter={() => setHovered(edgeKey(e))}
+                onMouseLeave={() => setHovered(h => (h === edgeKey(e) ? null : h))}
+              >
+                <title>{`${name(e.to)} waits on ${name(e.from)}`}</title>
+              </path>
+            ))}
           </svg>
           {/* In keyboard order: column by column, lane by lane, top to bottom. */}
           {graph.cards.map(card => (
             <div
               key={card.task.id}
+              data-graph-task={card.task.id}
               className="absolute"
               {...place({
                 left: geo.cards.get(card.task.id)!.x,
@@ -265,6 +320,7 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
                 description={describe(card)}
                 parent={parentName(card)}
                 project={card.external ? projectName(card.task.projectId) : null}
+                highlighted={card.task.id === focus && !card.external}
               />
             </div>
           ))}
@@ -274,11 +330,26 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
   )
 }
 
-function LaneHeader({ lane, height, byRelease }: { lane: GraphLane; height: number; byRelease: number }) {
+function LaneHeader({
+  lane,
+  height,
+  byRelease,
+  highlighted,
+}: {
+  lane: GraphLane
+  height: number
+  byRelease: number
+  /** The milestone "Open in graph" pointed at. */
+  highlighted: boolean
+}) {
   const m = lane.milestone
   const openSubtasks = lane.subtasks.total - lane.subtasks.closed
   return (
-    <div className="overflow-hidden border-t border-line-soft px-3 py-2.5" {...place({ height })}>
+    <div
+      data-graph-task={lane.key}
+      className={`overflow-hidden border-t border-line-soft px-3 py-2.5 ${highlighted ? HIGHLIGHT_LANE : ""}`}
+      {...place({ height })}
+    >
       {m ? (
         <>
           <TaskLink taskId={m.id} className={`line-clamp-2 rounded text-sm font-medium hover:underline ${FOCUS}`}>
@@ -324,6 +395,7 @@ function Card({
   project,
   description,
   parent,
+  highlighted,
 }: {
   card: GraphCard
   blockedByOpen: number
@@ -331,21 +403,25 @@ function Card({
   description: string
   /** The parent task's name, for a sub-task whose parent isn't a milestone. */
   parent: string | null
+  /** The task "Open in graph" pointed at. */
+  highlighted: boolean
 }) {
   const t: Task = card.task
   const greyed = card.closed || card.external
-  const border = card.closed
-    ? "border-dashed border-(--graph-edge-closed)"
-    : card.inLoop
-      ? "border-(--danger-fg)"
-      : card.byRelease
-        ? "border-dashed border-(--arrow)"
-        : "border-(--graph-edge)"
+  const border = highlighted
+    ? `${card.closed ? "border-dashed " : ""}${HIGHLIGHT_CARD}`
+    : card.closed
+      ? "border-dashed border-(--graph-edge-closed)"
+      : card.inLoop
+        ? "border-(--danger-fg)"
+        : card.byRelease
+          ? "border-dashed border-(--arrow)"
+          : "border-(--graph-edge)"
   return (
     <TaskLink
       taskId={t.id}
-      className={`flex h-full w-full flex-col justify-between rounded-lg border px-2.5 py-2 transition-colors hover:bg-hover ${border} ${
-        greyed ? "bg-page text-muted" : "bg-card"
+      className={`flex h-full w-full flex-col justify-between rounded-lg px-2.5 py-2 transition-colors hover:bg-hover ${highlighted ? "" : "border "}${border} ${
+        highlighted ? `${HIGHLIGHT_FILL}${greyed ? " text-muted" : ""}` : greyed ? "bg-page text-muted" : "bg-card"
       } ${FOCUS}`}
     >
       <span className="flex items-start gap-2">

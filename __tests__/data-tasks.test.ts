@@ -18,6 +18,7 @@ import {
   isOverdue,
   linkify,
   matchesFilters,
+  matchesQuery,
   NO_FILTERS,
   openBlockers,
   sortTasks,
@@ -202,6 +203,21 @@ describe("filters and grouping", () => {
   it("hide done removes done subtasks and done tasks", () => {
     const groups = buildListGroups(list, { ...NO_FILTERS, hideDone: true }, "priority")
     expect(groups.map(g => g.status)).toEqual(["in progress"])
+    expect(groups[0].rows[0].children.map(c => c.id)).toEqual(["child-todo"])
+  })
+
+  it("searches names by every word, in any order, ignoring case and accents", () => {
+    expect(matchesQuery("Frost alerts on the phone", "PHONE frost")).toBe(true)
+    expect(matchesQuery("Perché il caffè", "perche caffe")).toBe(true)
+    expect(matchesQuery("SC-71 · Hide done resets", "sc-71")).toBe(true)
+    expect(matchesQuery("Frost alerts on the phone", "frost rain")).toBe(false)
+    expect(matchesQuery("Anything", "   ")).toBe(true)
+  })
+
+  it("keeps a parent, dimmed, when only a subtask's name matches the search", () => {
+    const named = list.map(t => (t.id === "child-todo" ? { ...t, name: "Keychain storage" } : t))
+    const groups = buildListGroups(named, { ...NO_FILTERS, query: "keychain" }, "priority")
+    expect(groups.flatMap(g => g.rows.map(r => [r.task.id, r.matches]))).toEqual([["parent", false]])
     expect(groups[0].rows[0].children.map(c => c.id)).toEqual(["child-todo"])
   })
 

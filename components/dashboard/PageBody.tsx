@@ -1,9 +1,15 @@
+"use client"
+
 // A Notion page body (BodyBlock[]) drawn as HTML: headings, paragraphs, lists, to-dos, toggles,
 // quotes, callouts, code, tables and dividers, with bold/italic/code/links/colours inside the text.
 // Plain React elements only: no HTML strings from Notion reach the DOM, and links are already limited
-// to http(s) and mailto by the source (see safeHref).
+// to http(s) and mailto by the source (see safeHref). A link to a task or doc the app has loaded
+// opens its window here instead of Notion in the browser (see SpanLink).
 
+import { notionPageIdOf } from "@/lib/data/links"
 import type { BodyBlock, NotionColor, RichSpan } from "@/lib/data/types"
+import { useData } from "./DataProvider"
+import { DocLink, TaskLink } from "./TaskLink"
 
 /**
  * The classes (app/globals.css) for a Notion text colour or highlight: no style attributes, which the
@@ -273,24 +279,44 @@ export function Rich({ spans }: { spans: RichSpan[] }) {
     if (s.italic) node = <em>{node}</em>
     if (s.strikethrough) node = <s>{node}</s>
     if (s.underline) node = <u>{node}</u>
-    if (s.href) {
-      node = (
-        <a
-          href={s.href}
-          target="_blank"
-          rel="noreferrer"
-          className="rounded text-link underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-        >
-          {node}
-        </a>
-      )
-    }
+    if (s.href) node = <SpanLink href={s.href}>{node}</SpanLink>
     return (
       <span key={i} className={colorClass(s.color)}>
         {node}
       </span>
     )
   })
+}
+
+const LINK =
+  "rounded text-link underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+
+/**
+ * A link in rich text. One to a Notion page that is a task or doc of the workspace opens that task's
+ * or doc's window, on top of the one it is in (Esc goes back); any other link opens in the browser.
+ */
+function SpanLink({ href, children }: { href: string; children: React.ReactNode }) {
+  const { workspace } = useData()
+  const id = notionPageIdOf(href)
+  if (id !== null && workspace.tasks.some(t => t.id === id)) {
+    return (
+      <TaskLink taskId={id} className={LINK}>
+        {children}
+      </TaskLink>
+    )
+  }
+  if (id !== null && workspace.docs.some(d => d.id === id)) {
+    return (
+      <DocLink docId={id} className={LINK}>
+        {children}
+      </DocLink>
+    )
+  }
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className={LINK}>
+      {children}
+    </a>
+  )
 }
 
 const UNSUPPORTED: Record<string, string> = {

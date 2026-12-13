@@ -5,7 +5,8 @@ import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { navigation, renderWithData } from "@/test/render-with-data"
 
 // Expose next/link's `replace` prop so the test can see how each link navigates, and call onNavigate
-// the way next/link does: on a plain click only, not on a Cmd-click (which opens a new tab).
+// the way next/link does: on a plain click only, not on a Cmd-click (which opens a new tab), with an
+// event whose preventDefault cancels the navigation (else it goes to the router's push).
 jest.mock("next/link", () => ({
   __esModule: true,
   default: ({
@@ -20,7 +21,7 @@ jest.mock("next/link", () => ({
     href: string
     replace?: boolean
     scroll?: boolean
-    onNavigate?: () => void
+    onNavigate?: (e: { preventDefault: () => void }) => void
     children: React.ReactNode
   }) => (
     <a
@@ -28,7 +29,10 @@ jest.mock("next/link", () => ({
       data-replace={replace ? "true" : "false"}
       onClick={e => {
         e.preventDefault()
-        if (!e.metaKey) onNavigate?.()
+        if (e.metaKey) return
+        let cancelled = false
+        onNavigate?.({ preventDefault: () => (cancelled = true) })
+        if (!cancelled) navigation.push(href)
       }}
       {...rest}
     >
@@ -65,10 +69,13 @@ describe("closing in a browser without the Navigation API (e.g. Safari before 26
     window.dispatchEvent(new PopStateEvent("popstate"))
   })
 
+  // The window is on task t; the link opens another task (u) on top. (The mocked router doesn't change
+  // the URL, so the window stays on t.)
   const open = () =>
     render(
       <>
-        <TaskLink taskId="t">Open</TaskLink>
+        <TaskLink taskId="u">Open</TaskLink>
+        <TaskLink taskId="t">This task</TaskLink>
         <Modal labelledBy="t">
           <h2 id="t">A task</h2>
         </Modal>
@@ -116,6 +123,17 @@ describe("closing in a browser without the Navigation API (e.g. Safari before 26
     fireEvent.keyDown(document.body, { key: "Escape" })
     expect(navigation.back).toHaveBeenCalledTimes(2)
     expect(navigation.replace).not.toHaveBeenCalled()
+  })
+
+  it("cancels a link to the task already open, also from a URL whose parameters are in another order", () => {
+    // withWindow puts task last, so this link's href differs from the URL: the router would push it.
+    navigation.search = "task=t&id=garden"
+    open()
+    fireEvent.click(screen.getByRole("link", { name: "This task" }))
+    expect(navigation.push).not.toHaveBeenCalled()
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    expect(navigation.back).not.toHaveBeenCalled()
+    expect(navigation.replace).toHaveBeenCalledTimes(1)
   })
 
   it("replaces after a shared link or a reload (no link was clicked)", () => {

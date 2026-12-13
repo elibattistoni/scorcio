@@ -20,12 +20,24 @@ export const TASK_PARAM = "task"
 /** Query parameter that opens the doc window over the current page. */
 export const DOC_PARAM = "doc"
 
+/**
+ * Query parameter of the Graph tab: the task whose card (or milestone lane) is scrolled into view and
+ * highlighted, as "Open in graph" in the task window asks. Part of the page, like id: a tab keeps it
+ * (lib/tabs.ts), so two tabs on one graph, one of them focused, are two pages.
+ */
+export const FOCUS_PARAM = "focus"
+
 export type ProjectTab = "list" | "graph" | "docs"
 
 const TAB_PATH: Record<ProjectTab, string> = { list: PROJECT_LIST, graph: PROJECT_GRAPH, docs: PROJECT_DOCS }
 
 export function projectHref(projectId: string, tab: ProjectTab = "list"): string {
   return `${TAB_PATH[tab]}?id=${encodeURIComponent(projectId)}`
+}
+
+/** The project's Graph tab, scrolled to the task's card and with it highlighted. */
+export function graphFocusHref(projectId: string, taskId: string): string {
+  return `${projectHref(projectId, "graph")}&${FOCUS_PARAM}=${encodeURIComponent(taskId)}`
 }
 
 /**
