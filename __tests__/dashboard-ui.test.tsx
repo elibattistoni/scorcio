@@ -250,6 +250,43 @@ describe("Project page", () => {
     expect(screen.getByRole("checkbox", { name: "Hide done" })).not.toBeChecked()
   })
 
+  it("keeps the search text, and closed blockers shown by Open in graph, when switching tabs", async () => {
+    const source = createDemoSource()
+    const page = (tab: "list" | "graph") => (
+      <SourceProvider source={source}>
+        <DataProvider>
+          <ViewOptionsProvider>
+            <ProjectPage tab={tab} />
+          </ViewOptionsProvider>
+        </DataProvider>
+      </SourceProvider>
+    )
+    navigation.pathname = "/project"
+    navigation.search = "id=garden"
+    const { rerender } = render(page("list"))
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Search tasks by name" }), {
+      target: { value: "frost" },
+    })
+
+    navigation.pathname = "/project/graph"
+    rerender(page("graph"))
+    fireEvent.click(screen.getByRole("checkbox", { name: /Show closed blockers/ }))
+    // Open in graph on a closed blocker (Month grid component) shows the closed blockers again.
+    navigation.search = "id=garden&focus=g1a"
+    rerender(page("graph"))
+    expect(screen.getByRole("checkbox", { name: /Show closed blockers/ })).toBeChecked()
+
+    navigation.pathname = "/project"
+    navigation.search = "id=garden"
+    rerender(page("list"))
+    expect(screen.getByRole("searchbox", { name: "Search tasks by name" })).toHaveValue("frost")
+    expect(screen.queryByText("Rain forecast on the dashboard")).not.toBeInTheDocument()
+
+    navigation.pathname = "/project/graph"
+    rerender(page("graph"))
+    expect(screen.getByRole("checkbox", { name: /Show closed blockers/ })).toBeChecked()
+  })
+
   it("says so when the project doesn't exist", async () => {
     navigation.pathname = "/project"
     navigation.search = "id=nope"
