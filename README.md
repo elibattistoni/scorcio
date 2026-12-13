@@ -221,6 +221,7 @@ The project page's Graph tab (`/project/graph?id=…`) shows in which order the 
 - **Milestones in Blocked by** draw no arrow: the lane header counts a milestone's own open blockers, and a task waiting on an open milestone keeps its Blocked chip and names the milestone in its screen-reader description.
 - **Sub-tasks** are cards like any task: Parent task only chooses the lane (the nearest milestone above), and there is no arrow from a sub-task to its parent. A sub-task whose parent is a task (not the lane's milestone) shows "in <parent>" on its card.
 - **Drawing** (`components/dashboard/ProjectGraph.tsx`): cards have a fixed size, so positions and SVG arrows come from numbers (`graphGeometry`, `edgePath`) without measuring the page. The CSP blocks `style` attributes, so each position is written in a `data-place` attribute and copied to `element.style` (which the CSP allows) before paint. An arrow that skips a column rises into the gap above its row, so it never runs behind a card in between. Cards are links, in keyboard order column by column, each with a screen-reader description of its lane, column and what it waits on (the SVG is hidden from screen readers); the graph scrolls sideways inside its box.
+- **Following an arrow:** the arrow under the mouse is drawn on top, thicker (3 px instead of 1.5) and in the link colour, and its tooltip names both ends ("X waits on Y"). An invisible 12 px stroke over each arrow catches the mouse, as the SVG layer itself lets clicks through to the cards.
 
 ## Live updates
 

@@ -3,8 +3,9 @@
 // The project's Graph tab: open tasks as cards in milestone lanes, ordered left to right by what they
 // wait on (Blocked by), with arrows from each blocker. Cards in one column can run in parallel.
 // The layout is computed in lib/data/graph.ts; this draws it with placed cards and one SVG layer.
+// A hovered arrow is drawn thicker and in the link colour, so it can be followed through the others.
 
-import { useId, useLayoutEffect, useMemo, useRef } from "react"
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   buildProjectGraph,
   edgePath,
@@ -31,10 +32,15 @@ const EDGE_STYLE = {
   cross: { stroke: "var(--arrow-cross)", dash: undefined },
   closed: { stroke: "var(--arrow-closed)", dash: "4 4" },
   loop: { stroke: "var(--danger-fg)", dash: undefined },
+  /** The arrow under the mouse, whatever its kind: thicker and in the link colour. */
+  hover: { stroke: "var(--link)", dash: undefined },
 } as const
 type EdgeKind = keyof typeof EDGE_STYLE
 
-const edgeKind = (e: GraphEdge): EdgeKind => (e.loop ? "loop" : e.closed ? "closed" : e.crossLane ? "cross" : "open")
+const edgeKey = (e: GraphEdge) => `${e.from}>${e.to}`
+
+const edgeKind = (e: GraphEdge): Exclude<EdgeKind, "hover"> =>
+  e.loop ? "loop" : e.closed ? "closed" : e.crossLane ? "cross" : "open"
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
 
@@ -174,6 +180,8 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
   const markerId = `graph${useId().replace(/[^\w-]/g, "")}`
   const root = useRef<HTMLDivElement>(null)
   usePlacedBoxes(root)
+  const [hovered, setHovered] = useState<string | null>(null)
+  const name = (id: string) => byId.get(id)?.name ?? ""
 
   return (
     <div ref={root} className="flex overflow-hidden rounded-xl border border-line bg-card">
@@ -232,20 +240,41 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
                 </marker>
               ))}
             </defs>
-            {graph.edges.map(e => {
-              const kind = edgeKind(e)
+            {/* The hovered arrow last, so it is drawn over the ones it crosses. */}
+            {[
+              ...graph.edges.filter(e => edgeKey(e) !== hovered),
+              ...graph.edges.filter(e => edgeKey(e) === hovered),
+            ].map(e => {
+              const kind = edgeKey(e) === hovered ? "hover" : edgeKind(e)
               return (
                 <path
-                  key={`${e.from}>${e.to}`}
+                  key={edgeKey(e)}
                   d={edgePath(geo.cards.get(e.from)!, geo.cards.get(e.to)!)}
                   fill="none"
                   stroke={EDGE_STYLE[kind].stroke}
-                  strokeWidth="1.5"
-                  strokeDasharray={EDGE_STYLE[kind].dash}
+                  strokeWidth={kind === "hover" ? 3 : 1.5}
+                  strokeDasharray={EDGE_STYLE[edgeKind(e)].dash}
                   markerEnd={`url(#${markerId}-${kind})`}
                 />
               )
             })}
+            {/* Wide invisible strokes over the arrows catch the mouse (the SVG itself lets it through
+                to the cards); the title names both ends as a tooltip. */}
+            {graph.edges.map(e => (
+              <path
+                key={`hit-${edgeKey(e)}`}
+                data-edge={edgeKey(e)}
+                d={edgePath(geo.cards.get(e.from)!, geo.cards.get(e.to)!)}
+                fill="none"
+                stroke="transparent"
+                strokeWidth="12"
+                pointerEvents="stroke"
+                onMouseEnter={() => setHovered(edgeKey(e))}
+                onMouseLeave={() => setHovered(h => (h === edgeKey(e) ? null : h))}
+              >
+                <title>{`${name(e.to)} waits on ${name(e.from)}`}</title>
+              </path>
+            ))}
           </svg>
           {/* In keyboard order: column by column, lane by lane, top to bottom. */}
           {graph.cards.map(card => (

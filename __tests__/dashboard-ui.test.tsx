@@ -288,6 +288,19 @@ describe("Project graph", () => {
     )
   })
 
+  it("draws the arrow under the mouse thicker and in the link colour, naming both ends", async () => {
+    const { container } = renderWithData(<ProjectGraphView projectId="garden" />)
+    await screen.findByRole("link", { name: /^Frost alerts on the phone/ })
+    const hit = container.querySelector('[data-edge="g11>g12"]')!
+    expect(hit).toHaveTextContent("Frost alerts on the phone waits on Weather service client")
+    const thick = () => container.querySelectorAll('path[stroke="var(--link)"][stroke-width="3"]')
+    expect(thick()).toHaveLength(0)
+    fireEvent.mouseEnter(hit)
+    expect(thick()).toHaveLength(1)
+    fireEvent.mouseLeave(hit)
+    expect(thick()).toHaveLength(0)
+  })
+
   it("says a blocker from another project is outside the graph, not ready", async () => {
     const demo = createDemoSource()
     const source: DataSource = {
