@@ -127,13 +127,16 @@ export function TaskLink({
   children: React.ReactNode
 }) {
   const href = useTaskHref()(taskId)
+  // A link to the task already open (a description linking to its own task) goes nowhere: the router
+  // pushes no entry then, so it mustn't count as a window opened on top.
+  const alreadyOpen = useOpenTaskId() === taskId
   return (
     <Link
       href={href}
       scroll={false}
       className={className}
       onNavigate={() => {
-        openedByLinkInThisTab++
+        if (!alreadyOpen) openedByLinkInThisTab++
       }}
     >
       {children}
@@ -155,13 +158,15 @@ export function DocLink({
   children: React.ReactNode
 }) {
   const href = useDocHref()(docId)
+  // Like TaskLink: the doc already open is no new window.
+  const alreadyOpen = useOpenDocId() === docId
   return (
     <Link
       href={href}
       scroll={false}
       className={className}
       onNavigate={() => {
-        openedByLinkInThisTab++
+        if (!alreadyOpen) openedByLinkInThisTab++
       }}
     >
       {children}

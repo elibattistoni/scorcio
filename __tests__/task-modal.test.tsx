@@ -65,10 +65,13 @@ describe("closing in a browser without the Navigation API (e.g. Safari before 26
     window.dispatchEvent(new PopStateEvent("popstate"))
   })
 
+  // The window is on task t; the link opens another task (u) on top. (The mocked router doesn't change
+  // the URL, so the window stays on t.)
   const open = () =>
     render(
       <>
-        <TaskLink taskId="t">Open</TaskLink>
+        <TaskLink taskId="u">Open</TaskLink>
+        <TaskLink taskId="t">This task</TaskLink>
         <Modal labelledBy="t">
           <h2 id="t">A task</h2>
         </Modal>
@@ -116,6 +119,15 @@ describe("closing in a browser without the Navigation API (e.g. Safari before 26
     fireEvent.keyDown(document.body, { key: "Escape" })
     expect(navigation.back).toHaveBeenCalledTimes(2)
     expect(navigation.replace).not.toHaveBeenCalled()
+  })
+
+  it("doesn't count a link to the task already open, which pushes no entry", () => {
+    navigation.search = "task=t"
+    open()
+    fireEvent.click(screen.getByRole("link", { name: "This task" }))
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    expect(navigation.back).not.toHaveBeenCalled()
+    expect(navigation.replace).toHaveBeenCalledTimes(1)
   })
 
   it("replaces after a shared link or a reload (no link was clicked)", () => {

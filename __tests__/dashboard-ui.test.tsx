@@ -1262,6 +1262,8 @@ describe("Links in a description", () => {
         { text: "the linked task", href: `https://app.notion.com/p/${known}` },
         { text: " and " },
         { text: "a page Scorcio doesn't have", href: `https://app.notion.com/p/${unknown}` },
+        { text: " and " },
+        { text: "a block in the linked task", href: `https://app.notion.com/p/${known}#${unknown}` },
       ],
       children: [],
     },
@@ -1278,5 +1280,7 @@ describe("Links in a description", () => {
     const outside = screen.getByRole("link", { name: "a page Scorcio doesn't have" })
     expect(outside).toHaveAttribute("href", `https://app.notion.com/p/${unknown}`)
     expect(outside).toHaveAttribute("target", "_blank")
+    // Only Notion can scroll to a block, so that link stays one to Notion.
+    expect(screen.getByRole("link", { name: "a block in the linked task" })).toHaveAttribute("target", "_blank")
   })
 })

@@ -14,8 +14,9 @@ const NOTION_HOSTS = new Set(["app.notion.com", "notion.com", "www.notion.com", 
 /**
  * The page a Notion link points at, as a compact ID (32 hex digits, lowercase), or null for any
  * other link. Notion writes the ID at the end of the path: `/p/<id>`, `/<id>`, or
- * `/<workspace>/<Page-title>-<id>`, with or without dashes; a query (`?pvs=…`) or a block anchor
- * (`#…`) after it doesn't change the page.
+ * `/<workspace>/<Page-title>-<id>`, with or without dashes; a query (`?pvs=…`) doesn't change the
+ * page. A link to a block in the page (`#<block id>`) gives null too: the app can't scroll to a
+ * block, so that link stays one to Notion, which can.
  */
 export function notionPageIdOf(href: string): string | null {
   let url: URL
@@ -24,7 +25,7 @@ export function notionPageIdOf(href: string): string | null {
   } catch {
     return null
   }
-  if (url.protocol !== "https:" || !NOTION_HOSTS.has(url.hostname)) return null
+  if (url.protocol !== "https:" || !NOTION_HOSTS.has(url.hostname) || url.hash !== "") return null
   const last = url.pathname.split("/").at(-1) ?? ""
   const match = /(?:^|-)([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(last)
   return match ? match[1].replaceAll("-", "").toLowerCase() : null
