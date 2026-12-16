@@ -30,17 +30,16 @@ export function ProjectPage({ tab }: { tab: ProjectTab }) {
   const id = projectId ?? ""
   return (
     // Everything starts at the page area's left edge, so the title and the tabs stay in place when
-    // switching tabs: only the content's width changes. List and Docs are capped, so the row details
-    // stay close to the task names on wide windows; the graph uses the whole width, as it grows
-    // sideways with every step.
+    // switching tabs: only the content's width changes. Docs are capped, so the details stay close
+    // to the names on wide windows. The list uses the whole width, for long task names and a column per
+    // detail, and so does the graph, as it grows sideways with every step.
     <div>
       <ProjectHeader projectId={id} tab={tab} />
       {/* key: a view mounts again for another project, so it loads that project's view options. */}
       {tab === "graph" ? (
         <ProjectGraphView key={id} projectId={id} />
       ) : (
-        // The list is a little wider than the docs: its rows have four date columns.
-        <div className={tab === "list" ? "max-w-6xl" : "max-w-5xl"}>
+        <div className={tab === "list" ? "" : "max-w-5xl"}>
           {tab === "list" ? <TaskList key={id} projectId={id} /> : <DocsList projectId={id} />}
         </div>
       )}

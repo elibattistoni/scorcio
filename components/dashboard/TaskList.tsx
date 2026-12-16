@@ -20,7 +20,7 @@ import { useData } from "./DataProvider"
 import { EmptyState, SkeletonRows } from "./Skeleton"
 import { Select } from "./Select"
 import { StatusPill } from "./TaskBits"
-import { TaskRow } from "./TaskRow"
+import { TaskListHeader, TaskRow } from "./TaskRow"
 import { useViewOption } from "./ViewOptions"
 
 /** What comes first in each sort and direction, for the direction button's name. */
@@ -136,6 +136,7 @@ export function TaskList({ projectId }: { projectId: string }) {
         </EmptyState>
       ) : (
         <div className="@container/list space-y-5">
+          <TaskListHeader />
           {groups.map(g => (
             <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
               <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">

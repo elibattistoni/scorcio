@@ -85,6 +85,25 @@ describe("TaskList", () => {
     expect(within(calendar).getByTitle("Release R0.1")).toHaveTextContent("Release R0.1")
   })
 
+  it("names the columns above the list", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const header = await screen.findByTestId("list-header")
+    for (const name of [
+      "Task",
+      "Dependencies",
+      "Checklist",
+      "Time spent",
+      "Release",
+      "Due",
+      "Created",
+      "Started",
+      "Done",
+      "Priority",
+    ]) {
+      expect(within(header).getByText(name)).toBeInTheDocument()
+    }
+  })
+
   it("links each row to the task modal on the current page", async () => {
     navigation.pathname = "/project"
     navigation.search = "id=garden"
@@ -240,7 +259,7 @@ describe("Project page", () => {
   })
 
   it.each(["list", "graph", "docs"] as const)(
-    "keeps the header uncapped and left-aligned on the %s tab, capping only List and Docs",
+    "keeps the header uncapped and left-aligned on the %s tab, capping only Docs",
     async tab => {
       navigation.pathname = tab === "list" ? "/project" : `/project/${tab}`
       navigation.search = "id=garden"
@@ -257,8 +276,8 @@ describe("Project page", () => {
       }
       const content = header.nextElementSibling as HTMLElement
       expect(content.className).not.toMatch(/\bmx-auto\b/)
-      if (tab === "graph") expect(content.className).not.toMatch(/\bmax-w-/)
-      else expect(content).toHaveClass(tab === "list" ? "max-w-6xl" : "max-w-5xl")
+      if (tab === "docs") expect(content).toHaveClass("max-w-5xl")
+      else expect(content.className).not.toMatch(/\bmax-w-/)
     },
   )
 
