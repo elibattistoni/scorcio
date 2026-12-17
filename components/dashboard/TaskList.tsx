@@ -2,7 +2,7 @@
 
 // The project's List tab: tasks grouped by status, subtasks nested and collapsible,
 // sort by priority, due date or creation date (either way round), filters (status, release, priority,
-// tags), "hide done" and a search by task name.
+// type, tags), "hide done" and a search by task name.
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import {
@@ -14,7 +14,7 @@ import {
   type SortBy,
   type SortDirection,
 } from "@/lib/data/tasks"
-import { PRIORITIES, RELEASES, STATUSES, TAGS } from "@/lib/data/types"
+import { PRIORITIES, RELEASES, STATUSES, TAGS, TASK_TYPES } from "@/lib/data/types"
 import { ariaBinding, formatBinding, isMac, pageShortcutFor, shortcut } from "@/lib/shortcuts"
 import { useData } from "./DataProvider"
 import { EmptyState, SkeletonRows } from "./Skeleton"
@@ -73,6 +73,12 @@ export function TaskList({ projectId }: { projectId: string }) {
           options={PRIORITIES}
           selected={filters.priorities}
           onChange={priorities => setFilters({ ...filters, priorities })}
+        />
+        <MultiSelect
+          label="Type"
+          options={TASK_TYPES}
+          selected={filters.types}
+          onChange={types => setFilters({ ...filters, types })}
         />
         <MultiSelect
           label="Tags"
