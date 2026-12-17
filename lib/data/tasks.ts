@@ -18,6 +18,7 @@ import {
   type Tag,
   type Task,
   type TaskContent,
+  type TaskType,
 } from "./types"
 
 /** Order of the status groups in the list and of the slices in the chart. */
@@ -206,6 +207,7 @@ export interface ListFilters {
   statuses: Status[]
   releases: Release[]
   priorities: Priority[]
+  types: TaskType[]
   tags: Tag[]
   hideDone: boolean
   /** The search box: words the task's name must contain (see matchesQuery). */
@@ -216,6 +218,7 @@ export const NO_FILTERS: ListFilters = {
   statuses: [],
   releases: [],
   priorities: [],
+  types: [],
   tags: [],
   hideDone: false,
   query: "",
@@ -225,7 +228,7 @@ export function hasActiveFilters(f: ListFilters): boolean {
   return (
     f.hideDone ||
     f.query.trim() !== "" ||
-    f.statuses.length + f.releases.length + f.priorities.length + f.tags.length > 0
+    f.statuses.length + f.releases.length + f.priorities.length + f.types.length + f.tags.length > 0
   )
 }
 
@@ -250,6 +253,7 @@ export function matchesQuery(name: string, query: string): boolean {
 export function matchesFilters(task: Task, f: ListFilters): boolean {
   if (f.hideDone && !isOpen(task)) return false
   if (!matchesQuery(task.name, f.query)) return false
+  if (f.types.length > 0 && !f.types.includes(task.type)) return false
   if (f.statuses.length > 0 && !f.statuses.includes(task.status)) return false
   if (f.releases.length > 0 && (task.release === null || !f.releases.includes(task.release))) return false
   if (f.priorities.length > 0 && (task.priority === null || !f.priorities.includes(task.priority))) return false

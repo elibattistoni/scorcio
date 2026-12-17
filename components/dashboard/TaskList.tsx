@@ -2,7 +2,7 @@
 
 // The project's List tab: tasks grouped by status, subtasks nested and collapsible,
 // sort by priority, due date or creation date (either way round), filters (status, release, priority,
-// tags), "hide done" and a search by task name.
+// type, tags), "hide done" and a search by task name.
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import {
@@ -14,13 +14,13 @@ import {
   type SortBy,
   type SortDirection,
 } from "@/lib/data/tasks"
-import { PRIORITIES, RELEASES, STATUSES, TAGS } from "@/lib/data/types"
+import { PRIORITIES, RELEASES, STATUSES, TAGS, TASK_TYPES } from "@/lib/data/types"
 import { ariaBinding, formatBinding, isMac, pageShortcutFor, shortcut } from "@/lib/shortcuts"
 import { useData } from "./DataProvider"
 import { EmptyState, SkeletonRows } from "./Skeleton"
 import { Select } from "./Select"
 import { StatusPill } from "./TaskBits"
-import { TaskRow } from "./TaskRow"
+import { TaskListHeader, TaskRow } from "./TaskRow"
 import { useViewOption } from "./ViewOptions"
 
 /** What comes first in each sort and direction, for the direction button's name. */
@@ -73,6 +73,12 @@ export function TaskList({ projectId }: { projectId: string }) {
           options={PRIORITIES}
           selected={filters.priorities}
           onChange={priorities => setFilters({ ...filters, priorities })}
+        />
+        <MultiSelect
+          label="Type"
+          options={TASK_TYPES}
+          selected={filters.types}
+          onChange={types => setFilters({ ...filters, types })}
         />
         <MultiSelect
           label="Tags"
@@ -136,6 +142,7 @@ export function TaskList({ projectId }: { projectId: string }) {
         </EmptyState>
       ) : (
         <div className="@container/list space-y-5">
+          <TaskListHeader />
           {groups.map(g => (
             <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
               <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">
@@ -158,13 +165,13 @@ export function TaskList({ projectId }: { projectId: string }) {
                         subtaskCount={row.children.length}
                         onToggle={() => toggle(row.task.id)}
                         tree
-                        showDates
+                        columns
                       />
                       {hasChildren && !isCollapsed && (
                         <ul className="tree tree-nested" aria-label={`Subtasks of ${row.task.name}`}>
                           {row.children.map(c => (
                             <li key={c.id}>
-                              <TaskRow task={c} tree showDates />
+                              <TaskRow task={c} tree columns />
                             </li>
                           ))}
                         </ul>
