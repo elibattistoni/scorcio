@@ -9,63 +9,64 @@ import {
   DependencyBadge,
   DoneAt,
   DueDate,
+  PriorityChip,
   PriorityFlag,
   ReleaseChip,
   StartedAt,
   StatusPill,
   TagChip,
   TimeSpent,
+  TypeChip,
   TypeIcon,
 } from "./TaskBits"
 import { CopyLinkButton } from "./CopyLinkButton"
 import { TaskLink, useTaskHref } from "./TaskLink"
 
 /**
- * The list's columns: each cell of a row and its label in TaskListHeader share a class, so they line
- * up. The /list sizes are the list's own width (@container/list in TaskList), so they do nothing in the
- * dashboard cards. Under 96rem the first three are `contents`: their chips sit side by side, as wide
- * as needed, and leave the room to the task name; from 96rem each has its own column. Widths fit the
- * widest usual chips: "Blocked" + "Blocking 12", "12/15", "12 h 49 min", and a date with its year.
- * Columns appear only when the task name keeps its room too: Created from 56rem, checklist and time
- * from 72rem, Started and Done from 88rem.
+ * The columns of a project's List: each cell of a row and its name in TaskListHeader share a class, so
+ * they line up. Sizes are the list's own width (@container/list in TaskList). A column is as narrow as
+ * its icon (28 px; 62 px for Blocked and Blocking together) until the size where its chips get their
+ * labels (LABEL in TaskBits: the two must change together). Wide fits the widest usual chips: "milestone", "Blocked"
+ * + "Blocking 12", "12 h 49 min", a date with its year, plus 6 px, as the gap suits the icons.
+ * Under 42rem chips sit side by side, without Created, Started and Done.
  */
 const COLUMN = {
-  dependencies: "contents @min-[96rem]/list:flex @min-[96rem]/list:w-48 @min-[96rem]/list:gap-1.5",
-  checklist: "contents @max-6xl/list:hidden @min-[96rem]/list:flex @min-[96rem]/list:w-18",
-  time: "contents @max-6xl/list:hidden @min-[96rem]/list:flex @min-[96rem]/list:w-27",
-  release: "flex @2xl/list:w-12",
-  due: "flex justify-end @xl:w-27 @2xl/list:justify-start",
-  created: "hidden w-27 @4xl/list:flex",
-  started: "hidden w-27 @min-[88rem]/list:flex",
-  done: "hidden w-27 @min-[88rem]/list:flex",
-  priority: "flex @2xl/list:w-12",
+  type: "contents @2xl/list:flex @2xl/list:w-7 @min-[110rem]/list:w-25.5",
+  dependencies: "contents @2xl/list:flex @2xl/list:w-15.5 @2xl/list:gap-1.5 @min-[110rem]/list:w-49.5",
+  time: "contents @2xl/list:flex @2xl/list:w-7 @min-[110rem]/list:w-28.5",
+  due: "flex @2xl/list:w-7 @min-[110rem]/list:w-28.5",
+  date: "hidden w-7 @2xl/list:flex @min-[110rem]/list:w-28.5",
+  priority: "flex @2xl/list:w-7 @min-[110rem]/list:w-19",
 }
+/** Around the cells, in the rows and the header. */
+const CELLS = "flex shrink-0 items-center gap-1.5"
 
 /**
- * The column names above the list, in view while it scrolls. Hidden in lists under 42rem, where rows
- * drop most columns, and from screen readers: every chip already says what it is.
+ * The column names above the list, in view while it scrolls. Only while the chips have labels: a name is
+ * wider than an icon, and would take the room from the task names. Hidden from screen readers: every
+ * chip says what it is.
  */
 export function TaskListHeader() {
   return (
     <div
       aria-hidden
       data-testid="list-header"
-      className="sticky top-0 z-10 hidden items-center gap-1 border-b border-line bg-page py-2 text-xs font-medium text-muted @2xl/list:flex"
+      className="sticky top-0 z-10 hidden items-center gap-1 border-b border-line bg-page py-2 text-xs font-medium whitespace-nowrap text-muted @min-[110rem]/list:flex"
     >
       <div className="flex min-w-0 flex-1 items-center gap-3 pr-2">
         <span className="min-w-0 flex-1">Task</span>
-        <span className="hidden @min-[96rem]/list:contents">
+        <span className={CELLS}>
+          <span className={COLUMN.type}>Type</span>
           <span className={COLUMN.dependencies}>Dependencies</span>
-          <span className={COLUMN.checklist}>Checklist</span>
           <span className={COLUMN.time}>Time spent</span>
+          <span className={COLUMN.due}>Due</span>
+          {["Created", "Started", "Done"].map(name => (
+            <span key={name} className={COLUMN.date}>
+              {name}
+            </span>
+          ))}
+          <span className={COLUMN.priority}>Priority</span>
         </span>
-        <span className={COLUMN.release}>Release</span>
-        {/* No COLUMN.due: its 36rem width is the row's, and this isn't in a row. */}
-        <span className="w-27">Due</span>
-        <span className={COLUMN.created}>Created</span>
-        <span className={COLUMN.started}>Started</span>
-        <span className={COLUMN.done}>Done</span>
-        <span className={COLUMN.priority}>Priority</span>
       </div>
       {/* The rows' copy-link button. */}
       <span className="w-7 shrink-0" />
@@ -87,9 +88,10 @@ interface TaskRowProps {
   onToggle?: () => void
   showProject?: boolean
   /**
-   * The list's date columns, by the list's width (a @container/list): see COLUMN.
+   * Row of a project's List: its details are in columns (COLUMN), with the dates and without the
+   * checklist, release and tags, which the task window shows.
    */
-  showDates?: boolean
+  columns?: boolean
 }
 
 export function TaskRow({
@@ -101,7 +103,7 @@ export function TaskRow({
   subtaskCount = 0,
   onToggle,
   showProject = false,
-  showDates = false,
+  columns = false,
 }: TaskRowProps) {
   const { workspace, today } = useReadyData()
   const byId = new Map(workspace.tasks.map(t => [t.id, t]))
@@ -139,11 +141,11 @@ export function TaskRow({
         taskId={task.id}
         className={`flex min-w-0 flex-1 scroll-mt-10 items-center gap-3 rounded-lg py-2 pr-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${tree || expanded !== undefined ? "pl-1" : "pl-2"}`}
       >
-        {!hideStatus && <StatusPill status={task.status} />}
+        {!hideStatus && <StatusPill status={task.status} shrinks={columns} />}
         {/* overflow-hidden: whatever doesn't fit is cut off, never drawn over the next column. */}
         <span className={`min-w-0 flex-1 overflow-hidden ${dimmed ? "text-muted" : ""}`}>
           <span className="flex min-w-0 items-center gap-1.5">
-            <TypeIcon type={task.type} />
+            {!columns && <TypeIcon type={task.type} />}
             <span className="truncate text-sm" title={task.name}>
               {task.name}
             </span>
@@ -152,11 +154,12 @@ export function TaskRow({
                 {subtaskCount} subtask{subtaskCount === 1 ? "" : "s"}
               </span>
             )}
-            {task.tags.map(t => (
-              <span key={t} className="hidden shrink-0 @3xl:inline">
-                <TagChip tag={t} />
-              </span>
-            ))}
+            {!columns &&
+              task.tags.map(t => (
+                <span key={t} className="hidden shrink-0 @3xl:inline">
+                  <TagChip tag={t} />
+                </span>
+              ))}
             {project && (
               <span className="hidden max-w-40 shrink-0 truncate text-xs text-muted @3xl:inline">{project.name}</span>
             )}
@@ -164,56 +167,11 @@ export function TaskRow({
           {/* Narrow rows: the project on a second line, so the task name keeps the full width. */}
           {project && <span className="block truncate text-xs text-muted @3xl:hidden">{project.name}</span>}
         </span>
-        <span className="flex shrink-0 items-center gap-3">
-          {/* Narrow rows (phones, dashboard cards): only due date and priority, so the task name keeps
-              room; from 36rem the dependencies, checklist, time spent and release; from 48rem the tags and
-              project.
-              The task window shows everything. */}
-          <span className="hidden items-center gap-3 @xl:flex">
-            <span className={COLUMN.dependencies}>
-              <DependencyBadge
-                blockedByOpen={openBlockers(task, byId).length}
-                blockingCount={task.blocking.length}
-                blockedByPartial={task.blockedByTruncated}
-                blockingPartial={task.blockingTruncated}
-              />
-            </span>
-            <span className={COLUMN.checklist}>
-              <ChecklistProgress progress={task.checklistProgress} />
-            </span>
-            <span className={COLUMN.time}>
-              <TimeSpent task={task} />
-            </span>
-            <span className={COLUMN.release}>
-              <ReleaseChip release={task.release} />
-            </span>
-          </span>
-          {/* Fixed width from 36rem, so the release column lines up whatever the due date: 108 px fits
-              the widest label, an overdue date with its year ("30 Sep 2027", 104 px). */}
-          <span className={COLUMN.due}>
-            <DueDate task={task} today={today} />
-          </span>
-          {/* Fixed width, like the due date's. The list's width decides, not the row's: subtasks
-              (indented, so narrower) show the column too. */}
-          {showDates && (
-            <>
-              <span className={COLUMN.created}>
-                <CreatedAt task={task} today={today} />
-              </span>
-              {/* Empty until the task starts or is done; the column keeps its width, so the others
-                  stay lined up. */}
-              <span className={COLUMN.started}>
-                <StartedAt task={task} today={today} />
-              </span>
-              <span className={COLUMN.done}>
-                <DoneAt task={task} today={today} />
-              </span>
-            </>
-          )}
-          <span className={COLUMN.priority}>
-            <PriorityFlag priority={task.priority} />
-          </span>
-        </span>
+        {columns ? (
+          <ListCells task={task} byId={byId} today={today} />
+        ) : (
+          <CardDetails task={task} byId={byId} today={today} />
+        )}
       </TaskLink>
       {/* Next to the link, not inside it: shown on hover and keyboard focus; not in rows under 24rem (phones), where the
           row has no room (the task window has the button). */}
@@ -224,5 +182,78 @@ export function TaskRow({
         className="hidden opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 @sm:inline-flex"
       />
     </div>
+  )
+}
+
+interface DetailsProps {
+  task: Task
+  byId: Map<string, Task>
+  today: string
+}
+
+function Dependencies({ task, byId }: Pick<DetailsProps, "task" | "byId">) {
+  return (
+    <DependencyBadge
+      blockedByOpen={openBlockers(task, byId).length}
+      blockingCount={task.blocking.length}
+      blockedByPartial={task.blockedByTruncated}
+      blockingPartial={task.blockingTruncated}
+    />
+  )
+}
+
+/** A List row's details, one cell per column. An empty cell keeps its width, so the others line up. */
+function ListCells({ task, byId, today }: DetailsProps) {
+  return (
+    <span className={CELLS}>
+      <span className={COLUMN.type}>
+        <TypeChip type={task.type} />
+      </span>
+      <span className={COLUMN.dependencies}>
+        <Dependencies task={task} byId={byId} />
+      </span>
+      <span className={COLUMN.time}>
+        <TimeSpent task={task} />
+      </span>
+      <span className={COLUMN.due}>
+        <DueDate task={task} today={today} />
+      </span>
+      <span className={COLUMN.date}>
+        <CreatedAt task={task} today={today} />
+      </span>
+      <span className={COLUMN.date}>
+        <StartedAt task={task} today={today} />
+      </span>
+      <span className={COLUMN.date}>
+        <DoneAt task={task} today={today} />
+      </span>
+      <span className={COLUMN.priority}>
+        <PriorityChip priority={task.priority} />
+      </span>
+    </span>
+  )
+}
+
+/**
+ * The details in a Dashboard card. Narrow rows: only due date and priority, so the task name keeps room;
+ * from 36rem the dependencies, checklist, time spent and release too (and from 48rem the tags and
+ * project, next to the name). The task window shows everything.
+ */
+function CardDetails({ task, byId, today }: DetailsProps) {
+  return (
+    <span className="flex shrink-0 items-center gap-3">
+      <span className="hidden items-center gap-3 @xl:flex">
+        <Dependencies task={task} byId={byId} />
+        <ChecklistProgress progress={task.checklistProgress} />
+        <TimeSpent task={task} />
+        <ReleaseChip release={task.release} />
+      </span>
+      {/* Fixed width from 36rem, so the release column lines up whatever the due date: 108 px fits the
+          widest label, an overdue date with its year ("30 Sep 2027", 104 px). */}
+      <span className="flex justify-end @xl:w-27">
+        <DueDate task={task} today={today} />
+      </span>
+      <PriorityFlag priority={task.priority} />
+    </span>
   )
 }

@@ -76,13 +76,16 @@ describe("TaskList", () => {
     )
   })
 
-  it("shows the row details: checklist progress, blocked and blocking", async () => {
+  it("shows the row details: blocked, blocking and priority, without the checklist, release and tags", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const calendar = await screen.findByTestId("row-g1")
-    expect(within(calendar).getByText("3/5")).toBeInTheDocument()
+    expect(within(calendar).getByTitle("Priority: high")).toHaveTextContent("Priority: high")
     expect(within(calendar).getByText("Blocking 1")).toBeInTheDocument()
     expect(within(screen.getByTestId("row-g4")).getByText("Blocked")).toBeInTheDocument()
-    expect(within(calendar).getByTitle("Release R0.1")).toHaveTextContent("Release R0.1")
+    expect(within(calendar).queryByText("3/5")).not.toBeInTheDocument()
+    expect(within(calendar).queryByTitle(/^Release/)).not.toBeInTheDocument()
+    expect(screen.getByText(/^Store the API key/)).toBeInTheDocument()
+    expect(screen.queryByText("#security")).not.toBeInTheDocument()
   })
 
   it("names the columns above the list", async () => {
@@ -90,10 +93,9 @@ describe("TaskList", () => {
     const header = await screen.findByTestId("list-header")
     for (const name of [
       "Task",
+      "Type",
       "Dependencies",
-      "Checklist",
       "Time spent",
-      "Release",
       "Due",
       "Created",
       "Started",
@@ -102,6 +104,20 @@ describe("TaskList", () => {
     ]) {
       expect(within(header).getByText(name)).toBeInTheDocument()
     }
+  })
+
+  it("marks bugs and milestones in the Type column and filters by type", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const bug = (await screen.findByText("Fix watering reminders sent twice")).closest<HTMLElement>("[data-testid]")!
+    expect(within(bug).getByTitle("Type: bug")).toHaveTextContent("Type: bug")
+    expect(within(screen.getByTestId("row-g1")).queryByTitle(/^Type/)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Type" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "bug" }))
+    expect(screen.getByText("Fix watering reminders sent twice")).toBeInTheDocument()
+    expect(screen.queryByText("Rain forecast on the dashboard")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(screen.getByText("Rain forecast on the dashboard")).toBeInTheDocument()
   })
 
   it("links each row to the task modal on the current page", async () => {
