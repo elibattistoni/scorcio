@@ -4,7 +4,7 @@
 // sort by priority, due date or creation date (either way round), filters (status, release, priority,
 // type, tags), "hide done" and a search by task name.
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import {
   buildListGroups,
   DEFAULT_DIRECTION,
@@ -14,7 +14,7 @@ import {
   type SortBy,
   type SortDirection,
 } from "@/lib/data/tasks"
-import { PRIORITIES, RELEASES, STATUSES, TAGS, TASK_TYPES } from "@/lib/data/types"
+import { PRIORITIES, RELEASES, STATUSES, TAGS, TASK_TYPES, type Task } from "@/lib/data/types"
 import { ariaBinding, formatBinding, isMac, pageShortcutFor, shortcut } from "@/lib/shortcuts"
 import { useData } from "./DataProvider"
 import { EmptyState, SkeletonRows } from "./Skeleton"
@@ -33,7 +33,8 @@ const FIRST: Record<SortBy, Record<SortDirection, string>> = {
 }
 
 export function TaskList({ projectId }: { projectId: string }) {
-  const columns = useListColumns(projectId)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const columns = useListColumns(projectId, containerRef)
   const { workspace, status } = useData()
   // Kept per project while the app is open, so they survive a switch to the Graph or Docs tab.
   const [filters, setFilters] = useViewOption<ListFilters>(`list:${projectId}:filters`, NO_FILTERS)
@@ -44,7 +45,17 @@ export function TaskList({ projectId }: { projectId: string }) {
   )
   const [collapsed, setCollapsed] = useViewOption<ReadonlySet<string>>(`list:${projectId}:collapsed`, new Set())
 
-  const byId = new Map(workspace.tasks.map(t => [t.id, t]))
+  const { byId, childrenByParent } = useMemo(() => {
+    const byId = new Map(workspace.tasks.map(t => [t.id, t]))
+    const childrenByParent = new Map<string, Task[]>()
+    for (const task of workspace.tasks) {
+      if (!task.parentId) continue
+      const siblings = childrenByParent.get(task.parentId) ?? []
+      siblings.push(task)
+      childrenByParent.set(task.parentId, siblings)
+    }
+    return { byId, childrenByParent }
+  }, [workspace.tasks])
   const [filtersOpen, setFiltersOpen] = useState(false)
   const projectTasks = workspace.tasks.filter(t => t.projectId === projectId)
   const groups = buildListGroups(projectTasks, filters, sortBy, direction)
@@ -60,7 +71,7 @@ export function TaskList({ projectId }: { projectId: string }) {
 
   return (
     <ListColumnsProvider value={columns}>
-      <div className="@container/list">
+      <div ref={containerRef} className="@container/list">
         <div className="flex flex-wrap items-center gap-2 pb-3" role="toolbar" aria-label="Filters and sorting">
           <button
             type="button"
@@ -186,12 +197,13 @@ export function TaskList({ projectId }: { projectId: string }) {
                           subtaskCount={row.children.length}
                           onToggle={() => toggle(row.task.id)}
                           byId={byId}
+                          childTasks={childrenByParent.get(row.task.id)}
                         />
                         {hasChildren && !isCollapsed && (
                           <ul aria-label={`Subtasks of ${row.task.name}`}>
                             {row.children.map(c => (
                               <li key={c.id}>
-                                <ListRow task={c} byId={byId} nested />
+                                <ListRow task={c} byId={byId} childTasks={childrenByParent.get(c.id)} nested />
                               </li>
                             ))}
                           </ul>

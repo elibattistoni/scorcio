@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { formatDateTime, formatMinutes, listDate } from "@/lib/data/format"
 import { isOpen, isOverdue, openBlockers } from "@/lib/data/tasks"
 import type { Task } from "@/lib/data/types"
@@ -10,54 +10,17 @@ import { DependencyBadge, PriorityFlag, STATUS_STYLE, TypeIcon } from "./TaskBit
 import { TaskLink, useTaskHref } from "./TaskLink"
 import styles from "./TaskList.module.css"
 
-import { COLUMNS, DEFAULT_COLUMNS, type ColumnId } from "@/lib/data/list-columns"
-import { ColumnCells, ColumnHeading, useColumns } from "./ListColumns"
-
-function useVisibleColumns(compact: boolean) {
-  const { settings } = useColumns()
-  const order = settings.order.filter(id => settings.visible.includes(id))
-  // Preserve the established mobile default; an explicit reorder takes precedence.
-  if (compact && settings.order.join() === DEFAULT_COLUMNS.order.join() && order.includes("due")) {
-    return ["due" as ColumnId, ...order.filter(id => id !== "due")]
-  }
-  return order
-}
+import { ColumnCells, ColumnHeading, useColumns, writeColumnWidths } from "./ListColumns"
 
 /** Keep the sticky header outside the horizontal scroll area so the page still scrolls vertically. */
 export function ListTable({ children }: { children: ReactNode }) {
-  const { settings } = useColumns()
+  const { layout } = useColumns()
   const root = useRef<HTMLDivElement>(null)
-  const [available, setAvailable] = useState(1024)
-  const narrowWidths: Partial<Record<ColumnId, number>> = {
-    type: 40,
-    dependencies: 92,
-    spent: 60,
-    due: 64,
-    created: 64,
-    start: 64,
-    completed: 64,
-    priority: 52,
-  }
-  const desktopWidth = (id: ColumnId) =>
-    settings.widths[id] ?? (available < 800 ? narrowWidths[id] : undefined) ?? COLUMNS.find(c => c.id === id)!.width
-  const desktopTotal = settings.visible.reduce((sum, id) => sum + desktopWidth(id), 44)
-  const compact = available < Math.max(704, desktopTotal + 144)
-  const columns = useVisibleColumns(compact)
-  const widths = columns.map(id => settings.widths[id] ?? (compact ? 120 : desktopWidth(id)))
-  const total = widths.reduce((a, b) => a + b, 44)
-  const template = [...widths.map(w => `${w}px`), "44px"].join(" ")
-  const nameWidth = Math.max(140, available - Math.min(total, available < 432 ? 120 : available < 560 ? 240 : 360))
+  const { compact, columns, widths, nameWidth } = layout
   useLayoutEffect(() => {
-    root.current?.style.setProperty("--columns", template)
-    root.current?.style.setProperty("--fields-width", `${total}px`)
+    writeColumnWidths(root.current, widths)
     root.current?.style.setProperty("--name-width", `${nameWidth}px`)
-  }, [template, total, nameWidth])
-  useEffect(() => {
-    if (!root.current || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(entries => setAvailable(entries[0].contentRect.width))
-    observer.observe(root.current)
-    return () => observer.disconnect()
-  }, [])
+  }, [root, widths, nameWidth])
   const header = useRef<HTMLDivElement>(null)
   const rows = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
@@ -87,7 +50,28 @@ export function ListTable({ children }: { children: ReactNode }) {
 
   return (
     <div ref={root} className={styles.table} data-compact={compact}>
-      <div ref={header} data-testid="list-header" className={styles.header}>
+      <div
+        ref={header}
+        data-testid="list-header"
+        className={styles.header}
+        onFocus={event => {
+          const target = event.target as HTMLElement
+          if (!target.closest("[data-column]")) return
+          // Focus can scroll an overflow:hidden header independently of the rows.
+          // Wait for that browser scroll, then reveal the control in the shared viewport.
+          requestAnimationFrame(() => {
+            if (document.activeElement !== target || !header.current || !rows.current) return
+            const viewport = rows.current
+            viewport.scrollLeft = header.current.scrollLeft
+            const left = header.current.getBoundingClientRect().left + (compact ? nameWidth : 0)
+            const right = header.current.getBoundingClientRect().right
+            const rect = target.getBoundingClientRect()
+            if (rect.left < left) viewport.scrollLeft -= left - rect.left
+            else if (rect.right > right) viewport.scrollLeft += rect.right - right
+            header.current.scrollLeft = viewport.scrollLeft
+          })
+        }}
+      >
         <div className={styles.task}>
           <span>Task</span>
           {overflow && (
@@ -136,7 +120,8 @@ export function ListTable({ children }: { children: ReactNode }) {
                     top: "0",
                   })
                   clone.querySelectorAll(".sr-only, [role=separator]").forEach(node => node.remove())
-                  document.body.append(clone)
+                  // Keep the clone out of the last-child rule reserved for the copy action.
+                  cell.before(clone)
                   width = Math.max(width, clone.getBoundingClientRect().width + 24)
                   clone.remove()
                 })
@@ -164,14 +149,12 @@ export function ListTable({ children }: { children: ReactNode }) {
         }}
       >
         <div ref={track} className={styles.track}>
-          <CompactContext.Provider value={compact}>{children}</CompactContext.Provider>
+          {children}
         </div>
       </div>
     </div>
   )
 }
-
-const CompactContext = createContext(false)
 
 /** A date can be read in full without hovering or opening the task. */
 function ListDate({
@@ -208,6 +191,7 @@ function ListDate({
 interface ListRowProps {
   task: Task
   byId: Map<string, Task>
+  childTasks?: readonly Task[]
   nested?: boolean
   dimmed?: boolean
   expanded?: boolean
@@ -215,9 +199,20 @@ interface ListRowProps {
   onToggle?: () => void
 }
 
-export function ListRow({ task, byId, nested, dimmed, expanded, subtaskCount = 0, onToggle }: ListRowProps) {
+export function ListRow({
+  task,
+  byId,
+  nested,
+  dimmed,
+  expanded,
+  subtaskCount = 0,
+  onToggle,
+  childTasks = [],
+}: ListRowProps) {
   const { today } = useReadyData()
-  const columns = useVisibleColumns(useContext(CompactContext))
+  const {
+    layout: { columns },
+  } = useColumns()
   const taskHref = useTaskHref()
   const count = `${subtaskCount} subtask${subtaskCount === 1 ? "" : "s"}`
   const overdue = isOverdue(task, today)
@@ -320,7 +315,7 @@ export function ListRow({ task, byId, nested, dimmed, expanded, subtaskCount = 0
             start: <ListDate label="Started" value={task.start} today={today} />,
             completed: <ListDate label="Done" value={task.completed} today={today} />,
             priority: (
-              <span>
+              <span className={styles.priorityContent}>
                 {task.priority ? (
                   <>
                     <PriorityFlag priority={task.priority} />
@@ -348,11 +343,7 @@ export function ListRow({ task, byId, nested, dimmed, expanded, subtaskCount = 0
                 task.prLink
               )),
             parent: task.parentId ? relationNames([task.parentId]) : null,
-            subtasks: relationNames(
-              Array.from(byId.values())
-                .filter(t => t.parentId === task.id)
-                .map(t => t.id),
-            ),
+            subtasks: columns.includes("subtasks") ? childTasks.map(t => t.name).join(", ") : null,
             blockedBy: (
               <>
                 {relationNames(task.blockedBy)}

@@ -108,9 +108,14 @@
   padding: 0;
   justify-content: center;
 }
+.fields > div > button {
+  text-align: left;
+  min-height: 2rem;
+}
 @media (pointer: coarse) {
   .row,
-  .fields button {
+  .fields button,
+  .fields > div > button {
     min-height: 2.75rem;
   }
   .fields > :last-child button {
@@ -123,15 +128,16 @@
 .table[data-compact="false"] :is(.priority, .type) {
   display: none;
 }
-.fields > div > button {
-  text-align: left;
-  min-height: 2rem;
-}
 .fields > div > button:hover {
   background: var(--hover);
 }
 .fields > div > a {
   overflow-wrap: anywhere;
+}
+.priorityContent {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
 }
 /* Reuse the blocker labels, including incomplete counts, without dashboard icon padding. */
 .dependencies {
@@ -156,6 +162,9 @@
 .table[data-compact="true"] .row .fields > * {
   scroll-margin-left: var(--name-width);
   scroll-snap-align: start;
+}
+.table[data-compact="true"] .fields :is(button, a, [tabindex]) {
+  scroll-margin-left: var(--name-width);
 }
 .table[data-compact="true"] :is(.identity, .identity a) {
   flex: 1;

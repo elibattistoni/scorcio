@@ -1,11 +1,23 @@
 "use client"
 
-import { createContext, useContext, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+  type PointerEvent as ReactPointerEvent,
+} from "react"
 import {
   COLUMNS,
   COLUMN_STORAGE_KEY,
   DEFAULT_COLUMNS,
   clampWidth,
+  columnLayout,
   readColumns,
   type ColumnId,
   type ColumnSettings,
@@ -20,7 +32,13 @@ function snapshot() {
   }
 }
 function subscribe(notify: () => void) {
-  const onStorage = () => {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== COLUMN_STORAGE_KEY && event.key !== null) return
+    try {
+      if (event.storageArea !== window.localStorage) return
+    } catch {
+      return
+    }
     memory = null
     notify()
   }
@@ -31,25 +49,37 @@ function subscribe(notify: () => void) {
     window.removeEventListener("list-columns", notify)
   }
 }
-export function useListColumns(projectId: string) {
+export function useListColumns(projectId: string, containerRef: RefObject<HTMLDivElement | null>) {
   const raw = useSyncExternalStore(subscribe, snapshot, () => null)
   const store = useMemo(() => readColumns(raw), [raw])
   const settings = store.projects[projectId] ?? store.global
-  const [storageFailed, setStorageFailed] = useState(false)
+  // The fallback belongs to the store, so its notice survives a List remount too.
+  const storageFailed = useSyncExternalStore(
+    subscribe,
+    () => memory !== null,
+    () => false,
+  )
+  const [available, setAvailable] = useState(1024)
+  const layout = useMemo(() => columnLayout(settings, available), [settings, available])
+  useEffect(() => {
+    if (!containerRef.current || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(entries => setAvailable(entries[0].contentRect.width))
+    observer.observe(containerRef.current)
+    return () => observer.disconnect()
+  }, [containerRef])
   function save(next: typeof store) {
     const serialized = JSON.stringify(next)
     try {
       window.localStorage.setItem(COLUMN_STORAGE_KEY, serialized)
       memory = null
-      setStorageFailed(false)
     } catch {
       memory = serialized
-      setStorageFailed(true)
     }
     window.dispatchEvent(new Event("list-columns"))
   }
   return {
     settings,
+    layout,
     storageFailed,
     overridden: !!store.projects[projectId],
     change(next: ColumnSettings) {
@@ -67,6 +97,12 @@ export function useListColumns(projectId: string) {
     },
   }
 }
+/** CSSOM preview avoids storage writes and row renders during a drag. */
+export function writeColumnWidths(node: HTMLDivElement | null, widths: number[]) {
+  node?.style.setProperty("--columns", [...widths.map(width => `${width}px`), "44px"].join(" "))
+  node?.style.setProperty("--fields-width", `${widths.reduce((sum, width) => sum + width, 44)}px`)
+}
+
 type Controller = ReturnType<typeof useListColumns>
 const Context = createContext<Controller | null>(null)
 export const ListColumnsProvider = Context.Provider
@@ -84,7 +120,7 @@ const buttonClass =
   "min-h-9 rounded border border-line px-2 text-sm hover:bg-hover focus-visible:ring-2 focus-visible:ring-blue-500"
 export function ColumnsButton() {
   const controller = useColumns()
-  const { settings, change } = controller
+  const { settings, change, layout } = controller
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   return (
@@ -110,7 +146,7 @@ export function ColumnsButton() {
           <p className="mb-2 text-sm">
             Task stays visible. {controller.overridden ? "Project settings" : "Global settings"}.
           </p>
-          {settings.order.map((id, i) => {
+          {layout.order.map((id, i) => {
             const column = COLUMNS.find(c => c.id === id)!
             return (
               <div key={id} className="flex items-center gap-1 py-1">
@@ -132,7 +168,7 @@ export function ColumnsButton() {
                   className={buttonClass}
                   aria-label={`Move ${column.label} earlier`}
                   disabled={i === 0}
-                  onClick={() => change(moveColumn(settings, id, settings.order[i - 1]))}
+                  onClick={() => change(moveColumn({ ...settings, order: layout.order }, id, layout.order[i - 1]))}
                 >
                   ←
                 </button>
@@ -140,8 +176,8 @@ export function ColumnsButton() {
                   type="button"
                   className={buttonClass}
                   aria-label={`Move ${column.label} later`}
-                  disabled={i === settings.order.length - 1}
-                  onClick={() => change(moveColumn(settings, id, settings.order[i + 1]))}
+                  disabled={i === layout.order.length - 1}
+                  onClick={() => change(moveColumn({ ...settings, order: layout.order }, id, layout.order[i + 1]))}
                 >
                   →
                 </button>
@@ -196,10 +232,19 @@ export function ColumnsButton() {
 }
 
 export function ColumnHeading({ id, width, fit }: { id: ColumnId; width: number; fit: () => number }) {
-  const { settings, change } = useColumns()
-  const start = useRef<{ x: number; width: number } | null>(null)
+  const { settings, change, layout } = useColumns()
+  const start = useRef<{ x: number; width: number; value: number } | null>(null)
   const label = COLUMNS.find(c => c.id === id)!.label
   const resize = (n: number) => change({ ...settings, widths: { ...settings.widths, [id]: clampWidth(n) } })
+  const resetPreview = (target: HTMLElement) =>
+    writeColumnWidths(target.closest<HTMLDivElement>("[data-compact]"), layout.widths)
+  const finishDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = start.current
+    start.current = null
+    if (!drag) return
+    if (drag.value !== drag.width) resize(drag.value)
+    else resetPreview(event.currentTarget)
+  }
   return (
     <span
       className="relative flex h-full items-center"
@@ -208,7 +253,7 @@ export function ColumnHeading({ id, width, fit }: { id: ColumnId; width: number;
       onDrop={e => {
         e.preventDefault()
         const from = e.dataTransfer.getData("text/scorcio-column") as ColumnId
-        if (settings.order.includes(from)) change(moveColumn(settings, from, id))
+        if (settings.order.includes(from)) change(moveColumn({ ...settings, order: layout.order }, from, id))
       }}
     >
       <span draggable onDragStart={e => e.dataTransfer.setData("text/scorcio-column", id)} className="cursor-grab pr-2">
@@ -229,20 +274,24 @@ export function ColumnHeading({ id, width, fit }: { id: ColumnId; width: number;
           if (e.button !== 0) return
           e.preventDefault()
           e.currentTarget.setPointerCapture(e.pointerId)
-          start.current = { x: e.clientX, width }
+          start.current = { x: e.clientX, width, value: width }
         }}
         onPointerMove={e => {
-          if (start.current) resize(start.current.width + e.clientX - start.current.x)
+          if (start.current) {
+            start.current.value = clampWidth(start.current.width + e.clientX - start.current.x)
+            const value = start.current.value
+            writeColumnWidths(
+              e.currentTarget.closest<HTMLDivElement>("[data-compact]"),
+              layout.widths.map((w, index) => (layout.columns[index] === id ? value : w)),
+            )
+          }
         }}
-        onPointerUp={() => {
+        onPointerUp={finishDrag}
+        onPointerCancel={event => {
           start.current = null
+          resetPreview(event.currentTarget)
         }}
-        onPointerCancel={() => {
-          start.current = null
-        }}
-        onLostPointerCapture={() => {
-          start.current = null
-        }}
+        onLostPointerCapture={finishDrag}
         onKeyDown={e => {
           if (["ArrowLeft", "ArrowRight", "Home", "Enter"].includes(e.key)) {
             e.preventDefault()

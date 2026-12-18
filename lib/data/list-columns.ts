@@ -68,3 +68,30 @@ export function readColumns(raw: string | null): ColumnStore {
     return empty
   }
 }
+
+/** The same effective order drives the menu, drag targets, headings and cells. */
+export function columnLayout(settings: ColumnSettings, available: number) {
+  const narrowWidths: Partial<Record<ColumnId, number>> = {
+    type: 40,
+    dependencies: 92,
+    spent: 60,
+    due: 64,
+    created: 64,
+    start: 64,
+    completed: 64,
+    priority: 52,
+  }
+  const desktopWidth = (id: ColumnId) =>
+    settings.widths[id] ?? (available < 800 ? narrowWidths[id] : undefined) ?? COLUMNS.find(c => c.id === id)!.width
+  const desktopTotal = settings.visible.reduce((sum, id) => sum + desktopWidth(id), 44)
+  const compact = available < Math.max(704, desktopTotal + 144)
+  const order =
+    compact && settings.order.join() === DEFAULT_COLUMNS.order.join()
+      ? ["due" as ColumnId, ...settings.order.filter(id => id !== "due")]
+      : settings.order
+  const columns = order.filter(id => settings.visible.includes(id))
+  const widths = columns.map(id => settings.widths[id] ?? (compact ? 120 : desktopWidth(id)))
+  const total = widths.reduce((a, b) => a + b, 44)
+  const nameWidth = Math.max(140, available - Math.min(total, available < 432 ? 120 : available < 560 ? 240 : 360))
+  return { compact, order, columns, widths, nameWidth }
+}
