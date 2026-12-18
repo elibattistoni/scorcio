@@ -1,7 +1,7 @@
 /* One width for each field in both header and rows, including empty cells and the copy action. */
 .header,
 .scroll {
-  --columns: 5.75rem 9rem 5.5rem repeat(4, 5.75rem) 5rem 2.75rem;
+  --columns: 3rem 6.5rem 4.75rem repeat(4, 4.75rem) 3.5rem 2.75rem;
 
   font-size: 0.75rem;
   line-height: 1rem;
@@ -95,7 +95,7 @@
   box-shadow: -1px 0 var(--line);
 }
 .fields > * {
-  padding: 0.25rem 0.375rem;
+  padding: 0.25rem;
   overflow-wrap: anywhere;
 }
 .fields > button {
@@ -126,16 +126,10 @@
     place-items: center;
   }
 }
-@container list (width < 64rem) {
-  .header,
-  .scroll {
-    --columns: 4.25rem 5.75rem 4.5rem repeat(4, 4.75rem) 3.75rem 2rem;
-  }
-  .fields > * {
-    padding-inline: 0.25rem;
-  }
+/* Keep the icon and its accessible label. The name gets the space saved. */
+@container list (width >= 44rem) {
   .priority,
-  .fields > :first-child svg {
+  .type {
     display: none;
   }
 }
@@ -143,12 +137,6 @@
   .header,
   .scroll {
     --columns: 2.5rem 5.75rem 3.75rem repeat(4, 4rem) 3.25rem 2rem;
-  }
-  .fields > :first-child svg {
-    display: inline;
-  }
-  .type {
-    display: none;
   }
   .fields > * {
     padding-inline: 0.125rem;
@@ -226,10 +214,6 @@
   }
   .fields > * {
     padding-inline: 0.5rem;
-  }
-  .priority,
-  .fields > :first-child svg {
-    display: inline;
   }
 }
 @container list (27rem <= width < 35rem) {
