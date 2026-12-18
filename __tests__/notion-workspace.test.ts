@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { APIErrorCode, APIResponseError } from "@notionhq/client"
 import { readWithNotion } from "@/lib/notion/client"
+import { createLiveWorkspace, FULL_READ_MS } from "@/lib/notion/live-workspace"
 import { currentReadSignal } from "@/lib/notion/read-signal"
 import {
   DOC_LIMITS,
@@ -95,6 +96,10 @@ describe("ids", () => {
 })
 
 describe("mapTask", () => {
+  it("uses the first related project for the open task even when it also belongs to another", () => {
+    expect(mapTask(taskPage({ Project: rel(2, 3) })).projectId).toBe(compactId(ID(2)))
+  })
+
   it("maps every column the app uses", () => {
     const task = mapTask(
       taskPage({
@@ -652,6 +657,40 @@ describe("pacing data-source queries (Notion: about 3 per second per connection)
 
 describe("readWorkspace", () => {
   const empty = { results: [], has_more: false, next_cursor: null }
+
+  it("reads every page on the first project check after five minutes", async () => {
+    const query = jest.fn().mockImplementation(({ data_source_id, start_cursor, filter }) => {
+      if (data_source_id === TASKS_DS && !filter && !start_cursor) {
+        return { ...empty, has_more: true, next_cursor: "second" }
+      }
+      return empty
+    })
+    mockedRead.mockImplementation(read => read({ dataSources: { query } } as never))
+    let elapsed = 0
+    const id = compactId(ID(2))
+    const live = createLiveWorkspace({
+      tokenGeneration: () => 0,
+      elapsed: () => elapsed,
+      read: jest
+        .fn()
+        .mockResolvedValueOnce({
+          projects: [{ id, name: "Garden", area: null, type: null, stage: null }],
+          tasks: [],
+          docs: [],
+        })
+        .mockImplementation(readWorkspace),
+    })
+    await live.load()
+    elapsed = FULL_READ_MS - 1
+    await live.load(`tasks:${id}`)
+    expect(query).toHaveBeenCalledTimes(1)
+    query.mockClear()
+    elapsed = FULL_READ_MS
+    expect((await live.load(`tasks:${id}`)).check?.scope).toBe("workspace")
+    expect(query).toHaveBeenCalledTimes(4)
+    expect(query).toHaveBeenCalledWith(expect.objectContaining({ data_source_id: TASKS_DS, start_cursor: "second" }))
+    for (const [args] of query.mock.calls) expect(args).not.toHaveProperty("filter")
+  })
 
   it.each([
     ["tasks", TASKS_DS],
