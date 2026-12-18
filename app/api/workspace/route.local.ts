@@ -19,7 +19,8 @@ export async function GET(request: Request) {
     }
     return apiJson(await loadWorkspace("workspace", request.signal))
   } catch (e) {
-    if (request.signal.aborted) throw e
+    // Next logs a thrown disconnect as a route error. Only silence the canceled waiter's own reason.
+    if (request.signal.aborted && e === request.signal.reason) return apiError("Canceled.", 499)
     return notionErrorResponse(e)
   }
 }

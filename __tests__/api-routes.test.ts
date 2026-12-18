@@ -34,6 +34,37 @@ describe("GET /api/workspace", () => {
     },
   )
 
+  it("returns an uncached 499 when a queued workspace check is canceled", async () => {
+    const controller = new AbortController()
+    const request = new Request("http://127.0.0.1:4310/api/workspace", { signal: controller.signal })
+    jest.mocked(loadWorkspace).mockImplementationOnce(async (_, signal) => {
+      controller.abort()
+      throw signal?.reason
+    })
+    const response = await getWorkspace(request)
+    expect(response.status).toBe(499)
+    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(await response.json()).toEqual({ error: "Canceled." })
+  })
+
+  it("still reports a real workspace failure after a disconnect", async () => {
+    const controller = new AbortController()
+    const request = new Request("http://127.0.0.1:4310/api/workspace", { signal: controller.signal })
+    jest.mocked(loadWorkspace).mockImplementationOnce(async () => {
+      controller.abort()
+      throw new Error("private detail")
+    })
+    const log = jest.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const response = await getWorkspace(request)
+      expect(response.status).toBe(502)
+      expect(await response.json()).toEqual({ error: "Couldn't reach Notion." })
+      expect(log).toHaveBeenCalledWith("[api] Error")
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   it("passes the scope on and returns the actual check from the server", async () => {
     const result = { projects: [], tasks: [], docs: [], check: { scope: "workspace" as const, at: 123 } }
     jest.mocked(loadWorkspace).mockResolvedValue(result)
