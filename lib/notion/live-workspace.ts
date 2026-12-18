@@ -1,6 +1,7 @@
 import "server-only"
 import type { Doc, Project, Task, Workspace } from "@/lib/data/types"
 import { notionTokenGeneration } from "./client"
+import { recordDiagnostic, type RecordDiagnostic } from "./diagnostics.local"
 import { rateLimitWaitMs } from "./errors"
 import { readWorkspace } from "./workspace"
 
@@ -17,7 +18,7 @@ import { readWorkspace } from "./workspace"
 //   "changed since" date sent to Notion.
 // - "Changed since" can't see rows that left: a page moved to the trash is no longer returned. A full
 //   read every FULL_READ_MS drops them, and also picks up any change Notion didn't stamp on the row.
-// - A 429 from Notion pauses every request this server sends until its Retry-After is over (client.ts),
+// - A 429 or 529 from Notion pauses requests until its Retry-After is over (client.ts),
 //   and here every tab gets the same error without even starting a check until then.
 // - After the token is renewed (a 401, client.ts), the next answer comes from a full read: a new token
 //   may see fewer pages, and rows read with the old one must not stay in the snapshot.
@@ -74,6 +75,7 @@ export interface LiveWorkspaceOptions {
   elapsed?: () => number
   /** Changes each time the Notion token is renewed (client.ts). */
   tokenGeneration?: () => number
+  record?: RecordDiagnostic
 }
 
 export function createLiveWorkspace({
@@ -81,6 +83,7 @@ export function createLiveWorkspace({
   now = Date.now,
   elapsed = () => performance.now(),
   tokenGeneration = notionTokenGeneration,
+  record = recordDiagnostic,
 }: LiveWorkspaceOptions = {}) {
   let snapshot: Snapshot | undefined
   let inFlight: Promise<Workspace> | undefined
@@ -128,11 +131,18 @@ export function createLiveWorkspace({
      * a check runs shares it. After a 429 the same error comes back until Notion's Retry-After is over.
      */
     load(): Promise<Workspace> {
-      if (inFlight) return inFlight
+      if (inFlight) {
+        record({ kind: "shared", category: "workspace" })
+        return inFlight
+      }
       const startedAt = elapsed()
-      if (last && !last.ok && startedAt - last.at < last.waitMs) return Promise.reject(last.error)
+      if (last && !last.ok && startedAt - last.at < last.waitMs) {
+        record({ kind: "cooldown", category: "workspace" })
+        return Promise.reject(last.error)
+      }
       // Only rows read with the current token (a request for a task's page may have renewed it meanwhile).
       if (last && startedAt - last.at < MIN_CHECK_GAP_MS && snapshot?.token === tokenGeneration()) {
+        record({ kind: "cache-hit", category: "workspace" })
         return Promise.resolve(snapshot.view)
       }
       const run = check(startedAt, now()).then(

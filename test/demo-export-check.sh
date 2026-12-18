@@ -28,7 +28,7 @@ search() {
   fi
 }
 
-for pattern in "api/workspace" "api/tasks" "notionhq" "api.notion.com" "ntn_" "secret_"; do
+for pattern in "api/workspace" "api/tasks" "api/diagnostics" "notion-diagnostics" "notionhq" "api.notion.com" "ntn_" "secret_"; do
   hits=$(search -rlF -- "$pattern" "$OUT")
   if [ -n "$hits" ]; then
     echo "FAIL: \"$pattern\" found in:" >&2
