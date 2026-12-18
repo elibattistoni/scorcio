@@ -88,6 +88,20 @@ describe("TaskList", () => {
     expect(screen.queryByText("#security")).not.toBeInTheDocument()
   })
 
+  it("uses a calendar date for a due date two days ago", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const row = within(await screen.findByTestId("row-g2"))
+    expect(row.getByRole("button", { name: /^Overdue / })).toHaveTextContent(/^Overdue \d{1,2} [A-Z][a-z]{2}/)
+  })
+
+  it("announces a missing priority without repeating the default task type", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const milestone = within(await screen.findByTestId("row-g10"))
+    expect(milestone.getByText("No priority")).toHaveClass("sr-only")
+    expect(milestone.getByText("Type: milestone")).toHaveClass("sr-only")
+    expect(screen.queryByText("Type: task")).not.toBeInTheDocument()
+  })
+
   it("names the columns above the list", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const header = await screen.findByTestId("list-header")
@@ -104,6 +118,45 @@ describe("TaskList", () => {
     ]) {
       expect(within(header).getByText(name)).toBeInTheDocument()
     }
+  })
+
+  it("scrolls all groups together and keeps their headings aligned", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const viewport = await screen.findByRole("region", { name: "Project tasks" })
+    expect(viewport).toHaveAttribute("tabindex", "0")
+    expect(within(viewport).getByTestId("row-g1a")).toBeInTheDocument()
+    expect(within(viewport).getByTestId("row-g4")).toBeInTheDocument()
+    fireEvent.scroll(viewport, { target: { scrollLeft: 123 } })
+    expect(screen.getByTestId("list-header").scrollLeft).toBe(123)
+  })
+
+  it("pans the focused List with arrows and leaves browser shortcuts alone", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const viewport = await screen.findByRole("region", { name: "Project tasks" })
+    const taskColumn = screen.getByTestId("list-header").firstElementChild!
+    Object.defineProperty(taskColumn, "clientWidth", { value: 300 })
+    viewport.focus()
+    fireEvent.keyDown(viewport, { key: "ArrowRight" })
+    expect(viewport.scrollLeft).toBeGreaterThan(0)
+    expect(fireEvent.keyDown(viewport, { key: "ArrowLeft", metaKey: true })).toBe(true)
+    expect(viewport.scrollLeft).toBeGreaterThan(0)
+    fireEvent.keyDown(viewport, { key: "ArrowLeft" })
+    expect(viewport.scrollLeft).toBe(0)
+  })
+
+  it("reveals dates on tap outside the task link and never adds a time to a date-only value", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const row = within(await screen.findByTestId("row-g1b"))
+    const due = row.getByRole("button", { name: /^Due / })
+    expect(due).toHaveTextContent("Tomorrow")
+    expect(due.closest("a")).toBeNull()
+    fireEvent.click(due)
+    expect(due).toHaveTextContent(/^Due \d{1,2} \w{3} \d{4}$/)
+    fireEvent.click(due)
+    expect(due).toHaveTextContent("Tomorrow")
+    const created = row.getByRole("button", { name: /^Created at / })
+    fireEvent.click(created)
+    expect(created).toHaveTextContent(/09:30$/)
   })
 
   it("marks bugs and milestones in the Type column and filters by type", async () => {
@@ -216,10 +269,12 @@ describe("TaskList", () => {
   it("shows when each task started and was done, in the list only, and nothing before that", async () => {
     const { unmount } = renderWithData(<TaskList projectId="garden" />)
     const started = await screen.findByTestId("row-g1")
-    expect(within(started).getByTitle(/^Started \d{1,2} \w{3} \d{4}, 09:10$/)).toHaveTextContent(/^Started \d/)
+    expect(within(started).getByTitle(/^Started \d{1,2} \w{3} \d{4}, 09:10$/)).toHaveTextContent(
+      /^Started [A-Z][a-z]{2}$/,
+    )
     expect(within(started).queryByTitle(/^Done/)).not.toBeInTheDocument()
     const done = screen.getByTestId("row-g1a")
-    expect(within(done).getByTitle(/^Done \d{1,2} \w{3} \d{4}, 16:30$/)).toHaveTextContent(/^Done \d/)
+    expect(within(done).getByTitle(/^Done \d{1,2} \w{3} \d{4}, 16:30$/)).toHaveTextContent(/^Done [A-Z][a-z]{2}$/)
     unmount()
     renderWithData(<Dashboard />)
     await screen.findAllByTestId("row-g1")

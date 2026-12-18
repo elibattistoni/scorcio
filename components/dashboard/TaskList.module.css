@@ -1,0 +1,244 @@
+/* One width for each field in both header and rows, including empty cells and the copy action. */
+.header,
+.scroll {
+  --columns: 3rem 6.5rem 4.75rem repeat(4, 4.75rem) 3.5rem 2.75rem;
+
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.header,
+.row {
+  display: flex;
+  align-items: stretch;
+  background: var(--page);
+}
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  overflow: hidden;
+  font-weight: 500;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.header .task {
+  padding: 0 0.25rem 0 0.5rem;
+  min-height: 2.25rem;
+}
+.scroll {
+  position: relative;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.scroll:focus-visible {
+  outline: 2px solid var(--color-blue-500);
+  outline-offset: 2px;
+}
+.track {
+  width: max-content;
+  min-width: 100%;
+}
+.track h2 {
+  position: sticky;
+  left: 0;
+  width: fit-content;
+  padding: 0.9rem 0 0.4rem;
+}
+.row {
+  border-bottom: 1px solid var(--line-soft);
+}
+.row :is(button, a) {
+  scroll-margin-top: 3rem;
+}
+.row:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--page), var(--muted) 9%);
+}
+.row:has(:focus-visible) {
+  outline: 2px solid var(--color-blue-500);
+  outline-offset: -2px;
+}
+.row :is(button, a):focus-visible {
+  outline: 2px solid var(--color-blue-500);
+  outline-offset: -2px;
+}
+.task {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  background: inherit;
+}
+.identity {
+  display: flex;
+  align-items: center;
+  padding: 0 0.75rem 0 0.5rem;
+  position: sticky;
+  left: 0;
+  white-space: nowrap;
+}
+.indent {
+  width: 1rem;
+  height: 1rem;
+  margin: 0 0.5rem 0.75rem 0.25rem;
+  flex: none;
+  border: solid var(--tree-line);
+  border-width: 0 0 1px 1px;
+  border-radius: 0 0 0 0.3rem;
+}
+.fields {
+  display: grid;
+  grid-template-columns: var(--columns);
+  align-items: center;
+  flex: none;
+  position: sticky;
+  right: 0;
+  background: inherit;
+  box-shadow: -1px 0 var(--line);
+}
+.fields > * {
+  padding: 0.25rem;
+  overflow-wrap: anywhere;
+}
+.fields > button {
+  text-align: left;
+  min-height: 2rem;
+  border-radius: 0.25rem;
+}
+.fields > button:hover {
+  background: var(--hover);
+}
+.fields > :last-child {
+  padding: 0;
+  justify-content: center;
+}
+.fields > :nth-last-child(2) {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+@media (pointer: coarse) {
+  .row,
+  .fields button {
+    min-height: 2.75rem;
+  }
+  .fields > :last-child button {
+    width: 100%;
+    display: grid;
+    place-items: center;
+  }
+}
+/* Keep the icon and its accessible label. The name gets the space saved. */
+@container list (width >= 44rem) {
+  .priority,
+  .type {
+    display: none;
+  }
+}
+@container list (44rem <= width < 50rem) {
+  .header,
+  .scroll {
+    --columns: 2.5rem 5.75rem 3.75rem repeat(4, 4rem) 3.25rem 2rem;
+  }
+  .fields > * {
+    padding-inline: 0.125rem;
+  }
+  .fields > :nth-child(3) {
+    padding-right: 0.4rem;
+  }
+  .fields {
+    font-size: 0.6875rem;
+  }
+}
+/* Reuse the blocker labels, including incomplete counts, without dashboard icon padding. */
+.dependencies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.dependencies > span {
+  min-height: 0;
+  padding: 0 0.25rem;
+}
+.dependencies svg {
+  display: none;
+}
+/* Once a pinned field block would obscure names, pin the name instead and pan the fields. */
+@container list (width < 44rem) {
+  .header,
+  .scroll {
+    --field: 7.5rem;
+    --name-width: calc(100cqi - var(--field));
+    --columns: repeat(7, var(--field)) calc(var(--field) - 2.75rem) 2.75rem;
+  }
+  /* Lead with a useful date, even for ordinary tasks with no type badge. */
+  .fields > :nth-child(4) {
+    order: -1;
+  }
+  /* WebKit otherwise includes the unwrapped name in the max-content width. */
+  .track {
+    width: calc(var(--name-width) + 8 * var(--field));
+  }
+  .scroll {
+    scroll-snap-type: x mandatory;
+  }
+  /* Only fields need clearance. Padding the scroll area also shifts the pinned link
+     on focus, losing the user's place when the task closes in Chromium. */
+  .row .fields > * {
+    scroll-margin-left: var(--name-width);
+    scroll-snap-align: start;
+  }
+  .fields > :nth-last-child(2) {
+    padding-inline: 0.25rem;
+  }
+  .identity,
+  .identity a {
+    flex: 1;
+  }
+  .task {
+    flex: 0 0 var(--name-width);
+    min-width: 0;
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    box-shadow: 1px 0 var(--line);
+  }
+  .identity {
+    position: static;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+    padding-inline: 0.25rem 0.5rem;
+  }
+  .fields {
+    position: static;
+    box-shadow: none;
+  }
+  .fields > * {
+    padding-inline: 0.5rem;
+  }
+}
+@container list (27rem <= width < 35rem) {
+  .header,
+  .scroll {
+    --name-width: calc(100cqi - 2 * var(--field));
+  }
+}
+@container list (35rem <= width < 44rem) {
+  .header,
+  .scroll {
+    --name-width: calc(100cqi - 3 * var(--field));
+  }
+}
+@container list (width < 48rem) {
+  .filters {
+    order: 1;
+    width: 100%;
+    position: relative;
+  }
+  .filters > div {
+    position: static;
+  }
+  .filters fieldset {
+    top: 100%;
+    width: 100%;
+  }
+}

@@ -1,7 +1,6 @@
 // Small pieces of a task row, shared by the list, the dashboard and the task window.
 
-import type { ReactNode } from "react"
-import { formatDateTime, formatDay, formatMinutes, relativeDay } from "@/lib/data/format"
+import { formatDay, formatMinutes, relativeDay } from "@/lib/data/format"
 import { isOpen, isOverdue } from "@/lib/data/tasks"
 import type { ChecklistProgress as Progress, DocType, Priority, Release, Status, Task } from "@/lib/data/types"
 
@@ -51,23 +50,13 @@ export const STATUS_STYLE: Record<Status, { pill: string; dot: string; chart: st
   },
 }
 
-/**
- * In a project's List, chips lose their labels before the task names lose any room: under 110rem (the
- * list's width, @container/list in TaskList) every chip shrinks to its icon, all at once, with the text
- * in the tooltip and for screen readers. Nothing changes outside the List. The column widths and names
- * change at the same size: COLUMN and TaskListHeader in TaskRow.
- */
-const LABEL = "@max-[110rem]/list:sr-only"
-
-/** `shrinks`: in a list row the pill shrinks to its dot (see LABEL); a group's heading keeps its text. */
-export function StatusPill({ status, shrinks = false }: { status: Status; shrinks?: boolean }) {
+export function StatusPill({ status }: { status: Status }) {
   return (
     <span
-      title={shrinks ? `Status: ${status}` : undefined}
       className={`inline-flex min-h-5.5 shrink-0 items-center gap-1.5 rounded-full px-2.5 py-[3px] text-xs font-medium whitespace-nowrap ring-1 ring-inset ${STATUS_STYLE[status].pill}`}
     >
       <span aria-hidden className={`size-1.5 rounded-full ${STATUS_STYLE[status].dot}`} />
-      <span className={shrinks ? LABEL : undefined}>{status}</span>
+      <span>{status}</span>
     </span>
   )
 }
@@ -117,20 +106,6 @@ const OUTLINED = "ring-1 ring-(--outline-line) ring-inset"
  */
 const DATE_WIDTH = "min-w-19"
 
-/** The priority in the list's column: the coloured flag and its name, in a chip like the dates. */
-export function PriorityChip({ priority }: { priority: Priority | null }) {
-  if (!priority) return <span className="sr-only">No priority</span>
-  return (
-    <span className={`${CHIP} ${OUTLINED} whitespace-nowrap text-(--outline-fg)`} title={`Priority: ${priority}`}>
-      <span className={`inline-flex ${PRIORITY_COLOR[priority]}`}>
-        <FlagIcon className="size-3.5" />
-      </span>
-      <span className="sr-only">Priority: </span>
-      <span className={LABEL}>{priority}</span>
-    </span>
-  )
-}
-
 export function DueDate({ task, today }: { task: Pick<Task, "due" | "status">; today: string }) {
   if (!task.due) return null
   const overdue = isOverdue(task, today)
@@ -138,7 +113,7 @@ export function DueDate({ task, today }: { task: Pick<Task, "due" | "status">; t
   const dueToday = isOpen(task) && task.due === today
   return (
     <span
-      className={`${CHIP} ${DATE_WIDTH} @max-[110rem]/list:min-w-0 whitespace-nowrap ${
+      className={`${CHIP} ${DATE_WIDTH} whitespace-nowrap ${
         overdue
           ? "bg-(--danger-bg) font-medium text-(--danger-fg)"
           : dueToday
@@ -152,67 +127,7 @@ export function DueDate({ task, today }: { task: Pick<Task, "due" | "status">; t
         <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" />
       </svg>
       {overdue && <span className="sr-only">Overdue:</span>}
-      <span className={LABEL}>{formatDay(task.due, year)}</span>
-    </span>
-  )
-}
-
-/** The day the task was added, with a plus (the due date has a calendar); the tooltip has the time. */
-export function CreatedAt({ task, today }: { task: Pick<Task, "created">; today: string }) {
-  return (
-    <DateChip label="Created at" value={task.created} today={today}>
-      <circle cx="8" cy="8" r="6" />
-      <path d="M8 5.25v5.5M5.25 8h5.5" strokeLinecap="round" />
-    </DateChip>
-  )
-}
-
-/** When work on the task started (Notion's Start), with a play sign; nothing before that. */
-export function StartedAt({ task, today }: { task: Pick<Task, "start">; today: string }) {
-  if (!task.start) return null
-  return (
-    <DateChip label="Started" value={task.start} today={today}>
-      <circle cx="8" cy="8" r="6" />
-      <path d="M6.75 5.5v5l4-2.5Z" strokeLinejoin="round" />
-    </DateChip>
-  )
-}
-
-/** When the task was done (Notion's Completed), with a tick; nothing before that. */
-export function DoneAt({ task, today }: { task: Pick<Task, "completed">; today: string }) {
-  if (!task.completed) return null
-  return (
-    <DateChip label="Done" value={task.completed} today={today}>
-      <circle cx="8" cy="8" r="6" />
-      <path d="m5.5 8 1.75 1.75L10.5 6.5" strokeLinecap="round" strokeLinejoin="round" />
-    </DateChip>
-  )
-}
-
-/** A past day in the list's date columns: the day on the chip, the time in the tooltip. */
-function DateChip({
-  label,
-  value,
-  today,
-  children,
-}: {
-  label: string
-  /** Local date-time, or a date. */
-  value: string
-  today: string
-  /** The icon's shapes, in a 16×16 box. */
-  children: ReactNode
-}) {
-  return (
-    <span
-      className={`${CHIP} ${OUTLINED} ${DATE_WIDTH} @max-[110rem]/list:min-w-0 whitespace-nowrap text-(--outline-fg) tabular-nums`}
-      title={`${label} ${formatDateTime(value)}`}
-    >
-      <svg aria-hidden viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
-        {children}
-      </svg>
-      <span className="sr-only">{label} </span>
-      <span className={LABEL}>{formatDay(value.slice(0, 10), Number(today.slice(0, 4)))}</span>
+      <span>{formatDay(task.due, year)}</span>
     </span>
   )
 }
@@ -248,7 +163,7 @@ export function TimeSpent({ task }: { task: Pick<Task, "timeSpentMin" | "timeSpe
         <path d="M4.5 2h7M4.5 14h7M5.5 2v2.5L8 8l2.5-3.5V2M5.5 14v-2.5L8 8l2.5 3.5V14" strokeLinejoin="round" />
       </svg>
       <span className="sr-only">Time spent</span>
-      <span className={LABEL}>
+      <span>
         {text}
         {task.timeSpentPartial && (
           <>
@@ -294,7 +209,7 @@ export function DependencyBadge({
           title="Notion returned only part of the blockers: this task may still be blocked"
         >
           <BlockedIcon />
-          <span className={LABEL}>Blocked?</span>
+          <span>Blocked?</span>
         </span>
       )}
       {blockedByOpen > 0 && (
@@ -303,7 +218,7 @@ export function DependencyBadge({
           title={`Blocked by ${blockedByOpen} open task${blockedByOpen === 1 ? "" : "s"}`}
         >
           <BlockedIcon />
-          <span className={LABEL}>Blocked</span>
+          <span>Blocked</span>
         </span>
       )}
       {blockingCount > 0 && (
@@ -321,7 +236,7 @@ export function DependencyBadge({
           >
             <path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 14h10" />
           </svg>
-          <span className={LABEL}>Blocking {blockingLabel}</span>
+          <span>Blocking {blockingLabel}</span>
         </span>
       )}
     </>
@@ -377,21 +292,6 @@ export function TypeIcon({ type }: { type: Task["type"] }) {
         <path d={path} />
       </svg>
       <span className="sr-only">{label}</span>
-    </span>
-  )
-}
-
-/** The type in the list's column: a chip for bugs and milestones; nothing for a plain task, so they stand out. */
-export function TypeChip({ type }: { type: Task["type"] }) {
-  if (type === "task") return null
-  const { color, path } = TYPE_STYLE[type]
-  return (
-    <span className={`${CHIP} ${OUTLINED} whitespace-nowrap text-(--outline-fg)`} title={`Type: ${type}`}>
-      <svg aria-hidden viewBox="0 0 16 16" className={`size-3.5 ${color}`} fill="currentColor">
-        <path d={path} />
-      </svg>
-      <span className="sr-only">Type: </span>
-      <span className={LABEL}>{type}</span>
     </span>
   )
 }

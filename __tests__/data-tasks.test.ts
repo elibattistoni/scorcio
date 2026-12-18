@@ -2,6 +2,7 @@ import { buildFixtures } from "@/lib/data/fixtures"
 import {
   formatDateTime,
   formatMinutes,
+  listDate,
   relativeDay,
   relativeTime,
   statusCommentText,
@@ -81,6 +82,23 @@ describe("dates", () => {
     expect(statusCommentText("todo", "in progress", "2026-11-28T08:05:00")).toBe(
       "Status: todo → in progress · 28 Nov 2026, 08:05",
     )
+  })
+
+  it("uses local days around midnight and across years for List labels", () => {
+    expect(listDate("2026-12-31T23:59:59", "2027-01-01")).toBe("Yesterday")
+    expect(listDate("2027-01-01T00:00:00", "2027-01-01")).toBe("Today")
+    expect(listDate("2027-01-01", "2026-12-31")).toBe("Tomorrow")
+    expect(listDate("2026-11-26", TODAY)).toBe("Thu")
+    expect(listDate("2026-12-04", TODAY)).toBe("Fri")
+    expect(listDate("2026-12-05", TODAY)).toBe("5 Dec")
+    expect(listDate("2025-12-18", TODAY)).toBe("18 Dec 2025")
+  })
+
+  it("distinguishes last Thursday from next Thursday in Due", () => {
+    expect(listDate("2026-11-26", TODAY, "date")).toBe("26 Nov")
+    expect(listDate("2026-12-03", TODAY, "date")).toBe("Thu")
+    expect(listDate("2026-11-27", TODAY, "date")).toBe("Yesterday")
+    expect(listDate("2026-12-30", "2027-01-01", "date")).toBe("30 Dec 2026")
   })
 
   it("describes relative days and times", () => {

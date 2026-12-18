@@ -35,11 +35,29 @@ export function formatMinutes(minutes: number): string {
   return m === 0 ? `${h} h` : `${h} h ${m} min`
 }
 
-/** "today", "tomorrow", "in 3 days", "yesterday", "3 days ago". */
-export function relativeDay(isoDate: string, today: string): string {
+// Compare calendar days, including across daylight-saving boundaries.
+function daysFrom(isoDate: string, today: string): number {
   const a = parts(isoDate)
   const b = parts(today)
-  const diff = Math.round((Date.UTC(a.y, a.m - 1, a.d) - Date.UTC(b.y, b.m - 1, b.d)) / 86_400_000)
+  return (Date.UTC(a.y, a.m - 1, a.d) - Date.UTC(b.y, b.m - 1, b.d)) / 86_400_000
+}
+
+/** Due can be in either direction, so reserve weekday labels for upcoming deadlines. */
+export function listDate(value: string, today: string, past: "weekday" | "date" = "weekday"): string {
+  const diff = daysFrom(value, today)
+  if (diff === 0) return "Today"
+  if (diff === 1) return "Tomorrow"
+  if (diff === -1) return "Yesterday"
+  if (Math.abs(diff) < 7 && (diff > 0 || past === "weekday")) {
+    const { y, m, d } = parts(value)
+    return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]
+  }
+  return formatDay(value, parts(today).y)
+}
+
+/** "today", "tomorrow", "in 3 days", "yesterday", "3 days ago". */
+export function relativeDay(isoDate: string, today: string): string {
+  const diff = daysFrom(isoDate, today)
   if (diff === 0) return "today"
   if (diff === 1) return "tomorrow"
   if (diff === -1) return "yesterday"
