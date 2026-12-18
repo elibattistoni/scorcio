@@ -286,6 +286,39 @@ describe("active project checks", () => {
     expect(load).toHaveBeenLastCalledWith(expect.anything(), "tasks:p2")
   })
 
+  it("keeps a running tasks check when switching from List to Graph", async () => {
+    const load = jest.fn().mockResolvedValue(data)
+    const go = await start(load)
+    let finish!: (value: Workspace) => void
+    load.mockReturnValueOnce(new Promise(resolve => (finish = resolve)))
+    await tick()
+    const signal = load.mock.calls[1][0]
+    await go("/project/graph?id=p1")
+    expect(signal.aborted).toBe(false)
+    expect(load).toHaveBeenCalledTimes(2)
+    await act(async () => finish(workspace("in progress")))
+    expect(screen.getByTestId("probe")).toHaveTextContent("ready: in progress")
+    expect(shown()).toHaveTextContent("Garden tasks checked just now")
+  })
+
+  it("announces identical new failures separately but stays silent on cached errors", async () => {
+    const load = jest.fn().mockResolvedValueOnce(data).mockRejectedValue(new DataSourceError("Offline"))
+    const go = await start(load)
+    await tick()
+    const live = screen.getByRole("status")
+    const first = live.firstChild
+    expect(live).toHaveTextContent("Couldn't update: Offline")
+    await tick()
+    expect(live).toHaveTextContent("Couldn't update: Offline")
+    expect(live.firstChild).not.toBe(first)
+    await go("/project?id=p2")
+    expect(live).toHaveTextContent("Couldn't update: Offline")
+    await go("/project?id=p1")
+    expect(shown()).toHaveTextContent("Offline · Garden tasks last checked")
+    expect(live).toBeEmptyDOMElement()
+    expect(load).toHaveBeenCalledTimes(4)
+  })
+
   it("uses the actual server time, keeps failed checks local and reports a full read", async () => {
     jest.setSystemTime(new Date(2026, 10, 30, 18, 6, 30))
     const load = jest.fn().mockResolvedValue(data)

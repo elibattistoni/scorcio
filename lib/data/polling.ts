@@ -33,13 +33,13 @@ export interface CheckOptions {
  * Runs `check` now, then each time the window gets focus or the page becomes visible again, at most
  * once every `gapMs` and one check at a time. A wake within the gap is dropped, not delayed: nothing is
  * ever scheduled. A check that throws is tried again only at a later wake (or a reload), so a Notion
- * outage costs one check per return to the window. Returns a stop function, which also aborts the
- * check in flight.
+ * outage costs one check per return to the window. Call stop.wake() on navigation to apply the
+ * same guard without replacing the listener. Calling stop() also aborts the check in flight.
  */
 export function checkOnWake(
   check: (signal: AbortSignal) => Promise<unknown>,
   { gapMs = CHECK_GAP_MS, now = Date.now, immediate = true, resumeFrom }: CheckOptions = {},
-): () => void {
+) {
   let controller: AbortController | undefined
   let lastStart = resumeFrom ?? (immediate ? -Infinity : now())
   let running = false
@@ -71,10 +71,11 @@ export function checkOnWake(
   else if (immediate) void run()
   window.addEventListener("focus", wake)
   document.addEventListener("visibilitychange", wake)
-  return () => {
+  const stop = () => {
     stopped = true
     controller?.abort()
     window.removeEventListener("focus", wake)
     document.removeEventListener("visibilitychange", wake)
   }
+  return Object.assign(stop, { wake })
 }

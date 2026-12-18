@@ -444,19 +444,12 @@ function ProjectLink({
  * every minute.
  */
 export function UpdatedIndicator() {
-  const { lastSync, status, source, refreshError, checkScope, workspace, checks } = useData()
+  const { lastSync, status, source, refreshError, checkScope, workspace, announcement } = useData()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 15_000)
     return () => clearInterval(id)
   }, [])
-  // Leaving a failed view clears the visible error too. Announce recovery only after a success.
-  const [previous, setPrevious] = useState({ error: refreshError, checks })
-  const [recovered, setRecovered] = useState(false)
-  if (refreshError !== previous.error) {
-    setPrevious({ error: refreshError, checks })
-    setRecovered(previous.error !== null && refreshError === null && checks > previous.checks)
-  }
 
   if (status === "error") return null
   if (status === "loading" || lastSync === null) {
@@ -477,7 +470,6 @@ export function UpdatedIndicator() {
     : label === "just now"
       ? "bg-(--fresh)"
       : "bg-neutral-300 dark:bg-neutral-600"
-  const announcement = refreshError ? `Couldn't update: ${refreshError}` : recovered ? "Updated again" : ""
   return (
     <div className="flex min-w-0 max-w-1/2 items-start gap-2 text-xs wrap-anywhere text-muted">
       <span aria-hidden className={`mt-1 size-2 shrink-0 rounded-full ${dot}`} />
@@ -492,7 +484,7 @@ export function UpdatedIndicator() {
         </p>
       )}
       <p role="status" aria-live="polite" className="sr-only">
-        {announcement}
+        {announcement.message && <span key={announcement.sequence}>{announcement.message}</span>}
       </p>
     </div>
   )

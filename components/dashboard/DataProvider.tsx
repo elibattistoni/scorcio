@@ -36,6 +36,7 @@ export interface DataState {
   /** ms since epoch of the last successful check: the data is as of then. */
   lastSync: number | null
   checkScope: CheckScope
+  announcement: Announcement
   setView: (view: View) => void
   /**
    * Successful checks so far (0: none yet). Effects that follow the checks depend on this, not on
@@ -73,11 +74,18 @@ interface Check {
   error: string | null
 }
 
+/** Separate live-region events from the visible error retained in each view's history. */
+interface Announcement {
+  sequence: number
+  message: string
+}
+
 interface Loaded {
   status: LoadStatus
   workspace: Workspace
   error: string | null
   history: Map<CheckScope, Check>
+  announcement: Announcement
   checks: number
 }
 
@@ -110,9 +118,14 @@ export function DataProvider({
     workspace: EMPTY_WORKSPACE,
     error: null,
     history: new Map(),
+    announcement: { sequence: 0, message: "" },
     checks: 0,
   })
-  const [view, setView] = useState<View>({ scope: "workspace", path: "/" })
+  const [view, changeView] = useState<View>({ scope: "workspace", path: "/" })
+  const setView = useCallback((next: View) => {
+    changeView(next)
+    setLoaded(l => (l.announcement.message ? { ...l, announcement: { ...l.announcement, message: "" } } : l))
+  }, [])
   const scope = view.scope
   const checkScope = loaded.history.has(scope) ? scope : "workspace"
   const current = loaded.history.get(checkScope)
@@ -121,13 +134,14 @@ export function DataProvider({
   const [attempt, setAttempt] = useState(0)
   /** The last workspace received, serialized: a check that brings nothing new keeps the same object. */
   const lastJson = useRef<string | null>(null)
+  const wake = useRef<(() => void) | null>(null)
 
   // Runs only in the browser, after hydration: the demo builds its data here, Notion is fetched here.
   // A failed first load shows the error with Try again; a failed later check keeps the data on screen
   // and says it is older. Either is tried again when the window next gets focus (checkOnWake).
   useEffect(() => {
     if (!hydrated) return
-    return checkOnWake(
+    const stop = checkOnWake(
       async signal => {
         const startedAt = Date.now()
         try {
@@ -141,6 +155,7 @@ export function DataProvider({
           lastJson.current = json
           const covered = check?.scope ?? scope
           setLoaded(l => {
+            const previous = l.history.get(scope) ?? l.history.get("workspace")
             const history = covered === "workspace" ? new Map<CheckScope, Check>() : new Map(l.history)
             history.set(covered, { at: check?.at ?? startedAt, startedAt, error: null })
             return {
@@ -149,6 +164,7 @@ export function DataProvider({
               workspace: same ? l.workspace : workspace,
               error: null,
               history,
+              announcement: { sequence: l.announcement.sequence + 1, message: previous?.error ? "Updated again" : "" },
               checks: l.checks + 1,
             }
           })
@@ -160,7 +176,14 @@ export function DataProvider({
               if (!previous) return { ...l, status: "error", error: message }
               const history = new Map(l.history)
               history.set(scope, { at: previous.at, startedAt, error: message })
-              return { ...l, history }
+              return {
+                ...l,
+                history,
+                announcement: {
+                  sequence: l.announcement.sequence + 1,
+                  message: `Couldn't update: ${message}`,
+                },
+              }
             })
           }
           throw e
@@ -168,13 +191,23 @@ export function DataProvider({
       },
       { resumeFrom: resumeFrom() },
     )
-  }, [source, attempt, hydrated, scope, view.path])
+    wake.current = stop.wake
+    return () => {
+      wake.current = null
+      stop()
+    }
+  }, [source, attempt, hydrated, scope])
+
+  // List and Graph share tasks. Check on a stale switch without aborting a running read.
+  useEffect(() => {
+    wake.current?.()
+  }, [view.path])
 
   const reload = useCallback(() => {
     setView({ scope: "workspace", path: "/" })
     setLoaded(l => ({ ...l, status: "loading", error: null, history: new Map() }))
     setAttempt(a => a + 1)
-  }, [])
+  }, [setView])
 
   const value = useMemo<DataState>(
     () => ({
@@ -185,13 +218,14 @@ export function DataProvider({
       today,
       lastSync: current?.at ?? null,
       checkScope,
+      announcement: loaded.announcement,
       setView,
       checks: loaded.checks,
       refreshError: current?.error ?? null,
       retries: attempt,
       reload,
     }),
-    [source.kind, loaded, today, attempt, reload, current, checkScope],
+    [source.kind, loaded, today, attempt, reload, current, checkScope, setView],
   )
 
   return (
