@@ -43,8 +43,8 @@ const FIGURES = [
     readme: /0 requests while Scorcio is in the background/,
   },
   {
-    page: /<span class="h figure-n">3<\/span>\s*<span class="figure-label">requests per check<\/span>/,
-    readme: /a check is 3 requests/,
+    page: /<span class="h figure-n">1<\/span>\s*<span class="figure-label">request per typical project check<\/span>/,
+    readme: /A typical project check takes 1 request to Notion\. A typical workspace check takes 3 requests/,
   },
   { page: "0.7 s", readme: /all 119 tasks load in 2 requests, about 0\.7 s/ },
   { page: "to load 119 tasks, in 2 requests", readme: /all 119 tasks load in 2 requests/ },
