@@ -80,7 +80,7 @@ export interface ProjectGraph {
   hasDoneColumn: boolean
   /** Closed tasks that block an open card, shown or not. */
   closedBlockerCount: number
-  /** Groups of tasks that wait on each other, each sorted by name. */
+  /** Groups of tasks that wait on each other, each sorted by task ID and title. */
   loops: Task[][]
   /**
    * Some open task has a known blocker (a card, closed ones included, or an open milestone) or a
@@ -99,7 +99,7 @@ const PRIORITY_RANK = (t: Task) =>
   t.priority === null ? PRIORITIES.indexOf("normal") + 0.5 : PRIORITIES.indexOf(t.priority)
 const RELEASE_RANK = (t: Task) => (t.release === null ? RELEASES.length : RELEASES.indexOf(t.release))
 
-/** Within a cell: in progress first, then by priority (urgent first), then by name. */
+/** Within a cell: in progress first, then by priority (urgent first), then by task ID and title. */
 function cardOrder(a: GraphCard, b: GraphCard): number {
   return (
     (STATUS_RANK[a.task.status] ?? 2) - (STATUS_RANK[b.task.status] ?? 2) ||
@@ -133,7 +133,7 @@ export function buildProjectGraph(
     return null
   }
 
-  /** A milestone with the task's release: open ones first, then by name. */
+  /** A milestone with the task's release: open ones first, then by task ID and title. */
   function releaseMilestone(task: Task): Task | null {
     if (task.release === null) return null
     const matches = milestones.filter(m => m.release === task.release)

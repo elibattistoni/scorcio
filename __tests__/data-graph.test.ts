@@ -110,6 +110,17 @@ describe("buildProjectGraph: lanes", () => {
     expect(graph.lanes.map(l => l.key)).toEqual(["m1a", "m1b", "m2", NO_MILESTONE, OTHER_PROJECTS])
   })
 
+  it("orders same-release milestone lanes and picks the release fallback by task ID", () => {
+    const { graph, at } = place([
+      task({ id: "later", type: "milestone", name: "SC-100 · Later", release: "R0.1" }),
+      task({ id: "earlier", type: "milestone", name: "SC-57 · Earlier", release: "R0.1" }),
+      task({ id: "child", parentId: "later" }),
+      task({ id: "fallback", release: "R0.1" }),
+    ])
+    expect(graph.lanes.map(l => l.key)).toEqual(["earlier", "later"])
+    expect(at.fallback.lane).toBe("earlier")
+  })
+
   it("counts a milestone's sub-tasks and its own open blockers, and leaves out empty lanes", () => {
     const { graph } = place([
       task({ id: "m", type: "milestone", status: "done", blockedBy: ["x", "y"] }),
