@@ -679,7 +679,13 @@ export function buildFixtures(today: string): Fixtures {
       commentsTruncated: false,
     }
     const timeSpentMin = (timeLogs[props.id] ?? []).reduce((sum, e) => sum + (e.minutes ?? 0), 0)
-    return { ...props, checklistProgress: checklistProgress(checklist), timeSpentMin, timeSpentPartial: false }
+    return {
+      ...props,
+      estimateHours: props.id === "g1" ? 2.5 : null,
+      checklistProgress: checklistProgress(checklist),
+      timeSpentMin,
+      timeSpentPartial: false,
+    }
   })
   const bodies = docBodies()
   const docContents: Record<string, DocContent> = Object.fromEntries(

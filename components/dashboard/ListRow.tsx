@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { formatDateTime, formatMinutes, listDate } from "@/lib/data/format"
 import { isOpen, isOverdue, openBlockers } from "@/lib/data/tasks"
 import type { Task } from "@/lib/data/types"
@@ -10,10 +10,17 @@ import { DependencyBadge, PriorityFlag, STATUS_STYLE, TypeIcon } from "./TaskBit
 import { TaskLink, useTaskHref } from "./TaskLink"
 import styles from "./TaskList.module.css"
 
-const headings = ["Type", "Dependencies", "Time spent", "Due", "Created", "Started", "Done", "Priority"]
+import { ColumnCells, ColumnHeading, useColumns, writeColumnWidths } from "./ListColumns"
 
 /** Keep the sticky header outside the horizontal scroll area so the page still scrolls vertically. */
 export function ListTable({ children }: { children: ReactNode }) {
+  const { layout } = useColumns()
+  const root = useRef<HTMLDivElement>(null)
+  const { compact, columns, widths, nameWidth } = layout
+  useLayoutEffect(() => {
+    writeColumnWidths(root.current, widths)
+    root.current?.style.setProperty("--name-width", `${nameWidth}px`)
+  }, [root, widths, nameWidth])
   const header = useRef<HTMLDivElement>(null)
   const rows = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
@@ -42,8 +49,29 @@ export function ListTable({ children }: { children: ReactNode }) {
   }
 
   return (
-    <>
-      <div ref={header} data-testid="list-header" className={styles.header}>
+    <div ref={root} className={styles.table} data-compact={compact}>
+      <div
+        ref={header}
+        data-testid="list-header"
+        className={styles.header}
+        onFocus={event => {
+          const target = event.target as HTMLElement
+          if (!target.closest("[data-column]")) return
+          // Focus can scroll an overflow:hidden header independently of the rows.
+          // Wait for that browser scroll, then reveal the control in the shared viewport.
+          requestAnimationFrame(() => {
+            if (document.activeElement !== target || !header.current || !rows.current) return
+            const viewport = rows.current
+            viewport.scrollLeft = header.current.scrollLeft
+            const left = header.current.getBoundingClientRect().left + (compact ? nameWidth : 0)
+            const right = header.current.getBoundingClientRect().right
+            const rect = target.getBoundingClientRect()
+            if (rect.left < left) viewport.scrollLeft -= left - rect.left
+            else if (rect.right > right) viewport.scrollLeft += rect.right - right
+            header.current.scrollLeft = viewport.scrollLeft
+          })
+        }}
+      >
         <div className={styles.task}>
           <span>Task</span>
           {overflow && (
@@ -72,8 +100,34 @@ export function ListTable({ children }: { children: ReactNode }) {
           )}
         </div>
         <div className={styles.fields}>
-          {headings.map(name => (
-            <span key={name}>{name}</span>
+          {columns.map((id, index) => (
+            <ColumnHeading
+              key={id}
+              id={id}
+              width={widths[index]}
+              fit={() => {
+                const cells = root.current?.querySelectorAll<HTMLElement>(`[data-column="${id}"]`)
+                let width = 40
+                cells?.forEach(cell => {
+                  const clone = cell.cloneNode(true) as HTMLElement
+                  Object.assign(clone.style, {
+                    position: "fixed",
+                    visibility: "hidden",
+                    width: "max-content",
+                    maxWidth: "none",
+                    whiteSpace: "nowrap",
+                    left: "0",
+                    top: "0",
+                  })
+                  clone.querySelectorAll(".sr-only, [role=separator]").forEach(node => node.remove())
+                  // Keep the clone out of the last-child rule reserved for the copy action.
+                  cell.before(clone)
+                  width = Math.max(width, clone.getBoundingClientRect().width + 24)
+                  clone.remove()
+                })
+                return width
+              }}
+            />
           ))}
           <span />
         </div>
@@ -98,7 +152,7 @@ export function ListTable({ children }: { children: ReactNode }) {
           {children}
         </div>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -137,6 +191,7 @@ function ListDate({
 interface ListRowProps {
   task: Task
   byId: Map<string, Task>
+  childTasks?: readonly Task[]
   nested?: boolean
   dimmed?: boolean
   expanded?: boolean
@@ -144,14 +199,27 @@ interface ListRowProps {
   onToggle?: () => void
 }
 
-export function ListRow({ task, byId, nested, dimmed, expanded, subtaskCount = 0, onToggle }: ListRowProps) {
+export function ListRow({
+  task,
+  byId,
+  nested,
+  dimmed,
+  expanded,
+  subtaskCount = 0,
+  onToggle,
+  childTasks = [],
+}: ListRowProps) {
   const { today } = useReadyData()
+  const {
+    layout: { columns },
+  } = useColumns()
   const taskHref = useTaskHref()
   const count = `${subtaskCount} subtask${subtaskCount === 1 ? "" : "s"}`
   const overdue = isOverdue(task, today)
   const dueToday = isOpen(task) && task.due === today
   const blocked = openBlockers(task, byId).length
   const blocking = task.blocking.length
+  const relationNames = (ids: string[]) => ids.map(id => byId.get(id)?.name ?? "Unavailable task").join(", ")
   const spent = task.timeSpentMin ? formatMinutes(task.timeSpentMin) : ""
   return (
     <div data-testid={`row-${task.id}`} className={`group ${styles.row}`}>
@@ -192,61 +260,105 @@ export function ListRow({ task, byId, nested, dimmed, expanded, subtaskCount = 0
         </div>
       </div>
       <div className={styles.fields}>
-        <span title={task.type === "task" ? undefined : `Type: ${task.type}`}>
-          {task.type !== "task" && (
-            <>
-              <span className="sr-only">Type: {task.type}</span>
-              <span aria-hidden>
-                <TypeIcon type={task.type} /> <span className={styles.type}>{task.type}</span>
+        <ColumnCells
+          columns={columns}
+          cells={{
+            type: (
+              <span title={task.type === "task" ? undefined : `Type: ${task.type}`}>
+                {task.type !== "task" && (
+                  <>
+                    <span className="sr-only">Type: {task.type}</span>
+                    <span aria-hidden>
+                      <TypeIcon type={task.type} /> <span className={styles.type}>{task.type}</span>
+                    </span>
+                  </>
+                )}
               </span>
-            </>
-          )}
-        </span>
-        <span className={styles.dependencies}>
-          <DependencyBadge
-            blockedByOpen={blocked}
-            blockingCount={blocking}
-            blockedByPartial={task.blockedByTruncated}
-            blockingPartial={task.blockingTruncated}
-          />
-        </span>
-        <span>
-          {spent && (
-            <>
-              <span className="sr-only">Time spent </span>
-              {spent}
-              {task.timeSpentPartial && (
-                <>
-                  +<span className="sr-only"> (may be incomplete)</span>
-                </>
-              )}
-            </>
-          )}
-        </span>
-        <ListDate
-          label={overdue ? "Overdue" : "Due"}
-          value={task.due}
-          past="date"
-          today={today}
-          className={
-            overdue ? "font-medium text-(--danger-fg)" : dueToday ? "font-medium text-(--blocking-fg)" : undefined
-          }
+            ),
+            dependencies: (
+              <span className={styles.dependencies}>
+                <DependencyBadge
+                  blockedByOpen={blocked}
+                  blockingCount={blocking}
+                  blockedByPartial={task.blockedByTruncated}
+                  blockingPartial={task.blockingTruncated}
+                />
+              </span>
+            ),
+            spent: (
+              <span>
+                {spent && (
+                  <>
+                    <span className="sr-only">Time spent </span>
+                    {spent}
+                    {task.timeSpentPartial && (
+                      <>
+                        +<span className="sr-only"> (may be incomplete)</span>
+                      </>
+                    )}
+                  </>
+                )}
+              </span>
+            ),
+            due: (
+              <ListDate
+                label={overdue ? "Overdue" : "Due"}
+                value={task.due}
+                past="date"
+                today={today}
+                className={
+                  overdue ? "font-medium text-(--danger-fg)" : dueToday ? "font-medium text-(--blocking-fg)" : undefined
+                }
+              />
+            ),
+            created: <ListDate label="Created at" value={task.created} today={today} />,
+            start: <ListDate label="Started" value={task.start} today={today} />,
+            completed: <ListDate label="Done" value={task.completed} today={today} />,
+            priority: (
+              <span className={styles.priorityContent}>
+                {task.priority ? (
+                  <>
+                    <PriorityFlag priority={task.priority} />
+                    <span aria-hidden className={styles.priority}>
+                      {task.priority}
+                    </span>
+                  </>
+                ) : (
+                  <span className="sr-only">No priority</span>
+                )}
+              </span>
+            ),
+
+            release: task.release,
+            tags: task.tags.join(", "),
+            lastEdited: <ListDate label="Last edited" value={task.lastEdited} today={today} />,
+            branch: task.branch,
+            prLink:
+              task.prLink &&
+              (/^https?:\/\//i.test(task.prLink) ? (
+                <a href={task.prLink} target="_blank" rel="noreferrer">
+                  {task.prLink}
+                </a>
+              ) : (
+                task.prLink
+              )),
+            parent: task.parentId ? relationNames([task.parentId]) : null,
+            subtasks: columns.includes("subtasks") ? childTasks.map(t => t.name).join(", ") : null,
+            blockedBy: (
+              <>
+                {relationNames(task.blockedBy)}
+                {task.blockedByTruncated ? " (incomplete)" : ""}
+              </>
+            ),
+            blocking: (
+              <>
+                {relationNames(task.blocking)}
+                {task.blockingTruncated ? " (incomplete)" : ""}
+              </>
+            ),
+            estimate: task.estimateHours ?? null,
+          }}
         />
-        <ListDate label="Created at" value={task.created} today={today} />
-        <ListDate label="Started" value={task.start} today={today} />
-        <ListDate label="Done" value={task.completed} today={today} />
-        <span>
-          {task.priority ? (
-            <>
-              <PriorityFlag priority={task.priority} />
-              <span aria-hidden className={styles.priority}>
-                {task.priority}
-              </span>
-            </>
-          ) : (
-            <span className="sr-only">No priority</span>
-          )}
-        </span>
         <CopyLinkButton
           name={task.name}
           notionId={task.id}

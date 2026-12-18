@@ -107,6 +107,7 @@ export function minutesOf(property: Property | undefined): number | null {
 export function mapTask(page: PageLike): Task {
   const p = page.properties
   const due = p.Due?.date?.start ?? null
+  const estimate = p["Estimate (h)"]?.type === "number" ? p["Estimate (h)"].number : null
   return {
     id: compactId(page.id),
     name: titleOf(p),
@@ -131,6 +132,7 @@ export function mapTask(page: PageLike): Task {
     // Tasks have no Documents relation in Work Hub; linked docs come with the task detail work.
     // Needs the page body (one request per task); left to the list work.
     checklistProgress: null,
+    estimateHours: typeof estimate === "number" && Number.isFinite(estimate) && estimate >= 0 ? estimate : null,
     timeSpentMin: minutesOf(p["Time spent (min)"]),
     // The rollup sums what Notion loads with the page: at most 25 entries of the relation.
     timeSpentPartial: p["Time log"]?.has_more === true,

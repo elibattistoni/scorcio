@@ -89,6 +89,8 @@ export interface Task {
    * couldn't work out).
    */
   timeSpentMin: number | null
+  /** Estimated hours, absent in older cached workspaces. */
+  estimateHours?: number | null
   /**
    * True when the task has more Time log entries than Notion returns with the task (25): Notion's
    * docs say the total may then leave some out. The Time log panel lists the entries themselves.

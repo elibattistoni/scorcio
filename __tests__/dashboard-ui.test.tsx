@@ -61,6 +61,95 @@ afterEach(() => {
 })
 
 describe("TaskList", () => {
+  it("keeps session preferences and the failure notice across remounts and unrelated storage events", async () => {
+    const write = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota", "QuotaExceededError")
+    })
+    const first = renderWithData(<TaskList projectId="garden" />)
+    await screen.findByTestId("list-header")
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Tags" }))
+    first.unmount()
+    renderWithData(<TaskList projectId="garden" />)
+    await screen.findByTestId("list-header")
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    expect(screen.getByText(/browser storage is unavailable/)).toBeInTheDocument()
+    act(() => window.dispatchEvent(new StorageEvent("storage", { key: "theme", storageArea: localStorage })))
+    act(() =>
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "scorcio:list-columns:v1", storageArea: sessionStorage }),
+      ),
+    )
+    expect(screen.getByRole("checkbox", { name: "Tags" })).toBeChecked()
+    expect(screen.getByText(/browser storage is unavailable/)).toBeInTheDocument()
+    write.mockRestore()
+    // A successful retry with identical settings must clear the shared failure notice too.
+    fireEvent.click(screen.getByRole("button", { name: "Reset Due width" }))
+    expect(screen.queryByText(/browser storage is unavailable/)).not.toBeInTheDocument()
+    expect(screen.getByRole("checkbox", { name: "Tags" })).toBeChecked()
+  })
+
+  it("previews a pointer drag, saves once on completion and rolls back cancellation", async () => {
+    const previousPointerEvent = window.PointerEvent
+    const previousCapture = HTMLElement.prototype.setPointerCapture
+    Object.defineProperty(window, "PointerEvent", { configurable: true, value: MouseEvent })
+    HTMLElement.prototype.setPointerCapture = jest.fn()
+    try {
+      renderWithData(<TaskList projectId="garden" />)
+      await screen.findByTestId("list-header")
+      const separator = screen.getByRole("separator", { name: "Resize Due" })
+      const table = separator.closest("[data-compact]") as HTMLElement
+      const writes = jest.spyOn(Storage.prototype, "setItem")
+      fireEvent.pointerDown(separator, { button: 0, clientX: 100 })
+      fireEvent.pointerMove(separator, { clientX: 120 })
+      fireEvent.pointerMove(separator, { clientX: 140 })
+      expect(table.style.getPropertyValue("--columns")).toContain("116px")
+      expect(writes).not.toHaveBeenCalled()
+      fireEvent.pointerUp(separator)
+      fireEvent.lostPointerCapture(separator)
+      expect(writes).toHaveBeenCalledTimes(1)
+      expect(separator).toHaveAttribute("aria-valuenow", "116")
+      fireEvent.pointerDown(separator, { button: 0, clientX: 100 })
+      fireEvent.pointerMove(separator, { clientX: 180 })
+      fireEvent.pointerCancel(separator)
+      fireEvent.lostPointerCapture(separator)
+      expect(writes).toHaveBeenCalledTimes(1)
+      expect(table.style.getPropertyValue("--columns")).toContain("116px")
+      expect(table.style.getPropertyValue("--columns")).not.toContain("196px")
+      writes.mockRestore()
+    } finally {
+      Object.defineProperty(window, "PointerEvent", { configurable: true, value: previousPointerEvent })
+      HTMLElement.prototype.setPointerCapture = previousCapture
+    }
+  })
+
+  it("persists column visibility, order and keyboard widths across project switches and resets", async () => {
+    const view = renderWithData(<TaskList projectId="garden" />)
+    await screen.findByTestId("list-header")
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Branch" }))
+    fireEvent.click(screen.getByRole("button", { name: "Move Branch earlier" }))
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize Due" }), { key: "ArrowRight" })
+    expect(screen.getByRole("separator", { name: "Resize Due" })).toHaveAttribute("aria-valuenow", "92")
+    fireEvent.click(screen.getByRole("button", { name: "Save as global defaults" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Branch" }))
+    view.unmount()
+    const other = renderWithData(<TaskList projectId="homelab" />)
+    expect(within(await screen.findByTestId("list-header")).getByText("Branch")).toBeInTheDocument()
+    other.unmount()
+    renderWithData(<TaskList projectId="garden" />)
+    expect(within(await screen.findByTestId("list-header")).queryByText("Branch")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    fireEvent.click(screen.getByRole("button", { name: "Use global settings" }))
+    expect(within(screen.getByTestId("list-header")).getByText("Branch")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Reset Due width" }))
+    expect(screen.getByRole("separator", { name: "Resize Due" })).toHaveAttribute("aria-valuenow", "76")
+    fireEvent.click(screen.getByRole("button", { name: "Reset all columns" }))
+    expect(within(screen.getByTestId("list-header")).queryByText("Branch")).not.toBeInTheDocument()
+    fireEvent.keyDown(screen.getByRole("region", { name: "List columns" }), { key: "Escape" })
+    expect(screen.getByRole("button", { name: "Columns" })).toHaveFocus()
+  })
+
   it("groups by status and nests collapsible subtasks under their parent", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const inProgress = await screen.findByRole("region", { name: /in progress/ })
