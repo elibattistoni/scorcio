@@ -97,8 +97,17 @@ describe("Notion source (browser side)", () => {
     expect(isDocContent(await demo.loadDocContent("d-garden-brief"))).toBe(true)
   })
 
+  it("requests just the selected project and rejects an answer for a different scope", async () => {
+    const result = { projects: [], tasks: [], docs: [], check: { scope: "docs:abc", at: 123 } }
+    global.fetch = answer(200, result)
+    const source = createNotionSource()
+    expect(await source.loadWorkspace(undefined, "docs:abc")).toEqual(result)
+    expect(global.fetch).toHaveBeenCalledWith("/api/workspace?scope=docs&project=abc", expect.anything())
+    await expect(source.loadWorkspace(undefined, "tasks:abc")).rejects.toThrow("incomplete answer")
+  })
+
   it("reads the local API without caching", async () => {
-    global.fetch = answer(200, { projects: [], tasks: [], docs: [] })
+    global.fetch = answer(200, { projects: [], tasks: [], docs: [], check: { scope: "workspace", at: 123 } })
     await createNotionSource().loadWorkspace()
     expect(global.fetch).toHaveBeenCalledWith("/api/workspace", expect.objectContaining({ cache: "no-store" }))
 

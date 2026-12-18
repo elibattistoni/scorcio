@@ -1,15 +1,15 @@
-import { act, fireEvent, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { Dashboard } from "@/components/dashboard/Dashboard"
 import { Modal } from "@/components/dashboard/Modal"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { DocWindow } from "@/components/dashboard/DocWindow"
 import { DataProvider, MAX_PARTIAL_READS, useData } from "@/components/dashboard/DataProvider"
 import { SourceProvider } from "@/components/sources/SourceContext"
-import { UpdatedIndicator } from "@/components/dashboard/Shell"
+import { ActiveView, UpdatedIndicator } from "@/components/dashboard/Shell"
 import { CHECK_GAP_MS, LAST_EDITED_SLACK_MS } from "@/lib/data/polling"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
 import type { Comment, DocContent, TaskComments, TaskContent, Task, Workspace } from "@/lib/data/types"
-import { renderWithData } from "@/test/render-with-data"
+import { navigation, renderWithData } from "@/test/render-with-data"
 
 jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data").navigationMock())
 
@@ -175,7 +175,7 @@ describe("live updates", () => {
     )
     const shown = () => screen.getByTestId("updated-indicator")
     await act(() => jest.advanceTimersByTimeAsync(0))
-    expect(shown()).toHaveTextContent("Updated just now")
+    expect(shown()).toHaveTextContent("Workspace checked just now")
     // Screen readers hear nothing for a check that worked.
     expect(screen.getByRole("status")).toBeEmptyDOMElement()
 
@@ -183,7 +183,7 @@ describe("live updates", () => {
     expect(screen.getByTestId("probe")).toHaveTextContent("ready: todo")
     // The time of the data on screen, not "Updated just now", next to the failure.
     expect(shown()).toHaveTextContent(
-      /^Couldn't update: Notion returned an error \(rate_limited\)\. · Data from 18:06$/,
+      /^Couldn't update: Notion returned an error \(rate_limited\)\. · Workspace last checked 18:06$/,
     )
     expect(screen.getByRole("status")).toHaveTextContent(
       /^Couldn't update: Notion returned an error \(rate_limited\)\.$/,
@@ -194,7 +194,7 @@ describe("live updates", () => {
     expect(load).toHaveBeenCalledTimes(2)
     await focus()
     expect(screen.getByTestId("probe")).toHaveTextContent("ready: in progress")
-    expect(shown()).toHaveTextContent("Updated just now")
+    expect(shown()).toHaveTextContent("Workspace checked just now")
     expect(screen.getByRole("status")).toHaveTextContent(/^Updated again$/)
   })
 
@@ -206,7 +206,7 @@ describe("live updates", () => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" })
     try {
       await act(() => jest.advanceTimersByTimeAsync(2 * 60_000))
-      expect(screen.getByTestId("updated-indicator")).toHaveTextContent("Updated 2 min ago")
+      expect(screen.getByTestId("updated-indicator")).toHaveTextContent("Workspace checked 2 min ago")
       expect(screen.getByRole("status")).toBeEmptyDOMElement()
     } finally {
       // Back to jsdom's own getter on the prototype.
@@ -224,6 +224,143 @@ describe("live updates", () => {
     expect(screen.getByTestId("probe")).toHaveTextContent("error")
     await tick()
     expect(screen.getByTestId("probe")).toHaveTextContent("ready: todo")
+  })
+})
+
+describe("active project checks", () => {
+  afterEach(() => navigation.reset())
+  const data = workspace("todo")
+  data.projects.push({ ...data.projects[0], id: "p2", name: "Kitchen" })
+  const shown = () => screen.getByTestId("updated-indicator")
+  async function start(load: jest.Mock) {
+    const src = source(load)
+    const ui = () => (
+      <SourceProvider source={src}>
+        <DataProvider>
+          <ActiveView />
+          <UpdatedIndicator />
+          <Probe />
+        </DataProvider>
+      </SourceProvider>
+    )
+    navigation.pathname = "/project"
+    navigation.search = "id=p1"
+    const { rerender } = render(ui())
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    return async (url: string) => {
+      const [path, search = ""] = url.split("?")
+      navigation.pathname = path
+      navigation.search = search
+      rerender(ui())
+      await act(() => jest.advanceTimersByTimeAsync(0))
+    }
+  }
+
+  it("uses one gap for List and Graph, independent gaps for Docs, other projects and Home", async () => {
+    const load = jest.fn().mockResolvedValue(data)
+    const go = await start(load)
+    await focus()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(shown()).toHaveTextContent("Workspace checked just now")
+    await tick()
+    expect(shown()).toHaveTextContent("Garden tasks checked just now")
+    await go("/project/graph?id=p1")
+    await go("/project?id=p2")
+    expect(shown()).toHaveTextContent("Kitchen tasks checked just now")
+    await go("/project/docs?id=p1")
+    expect(shown()).toHaveTextContent("Garden docs checked just now")
+    await go("/project?id=p1")
+    expect(shown()).toHaveTextContent("Garden tasks checked just now")
+    await go("/")
+    await go("/project?id=p2")
+    expect(shown()).toHaveTextContent("Workspace checked just now")
+    expect(load.mock.calls.map(([, scope]) => scope)).toEqual([
+      "workspace",
+      "tasks:p1",
+      "tasks:p2",
+      "docs:p1",
+      "workspace",
+    ])
+    await act(() => jest.advanceTimersByTimeAsync(CHECK_GAP_MS))
+    await go("/project/graph?id=p2")
+    expect(load).toHaveBeenLastCalledWith(expect.anything(), "tasks:p2")
+  })
+
+  it("keeps a running tasks check when switching from List to Graph", async () => {
+    const load = jest.fn().mockResolvedValue(data)
+    const go = await start(load)
+    let finish!: (value: Workspace) => void
+    load.mockReturnValueOnce(new Promise(resolve => (finish = resolve)))
+    await tick()
+    const signal = load.mock.calls[1][0]
+    await go("/project/graph?id=p1")
+    expect(signal.aborted).toBe(false)
+    expect(load).toHaveBeenCalledTimes(2)
+    await act(async () => finish(workspace("in progress")))
+    expect(screen.getByTestId("probe")).toHaveTextContent("ready: in progress")
+    expect(shown()).toHaveTextContent("Garden tasks checked just now")
+  })
+
+  it("announces identical new failures separately but stays silent on cached errors", async () => {
+    const load = jest.fn().mockResolvedValueOnce(data).mockRejectedValue(new DataSourceError("Offline"))
+    const go = await start(load)
+    await tick()
+    const live = screen.getByRole("status")
+    const first = live.firstChild
+    expect(live).toHaveTextContent("Couldn't update: Offline")
+    await tick()
+    expect(live).toHaveTextContent("Couldn't update: Offline")
+    expect(live.firstChild).not.toBe(first)
+    await go("/project?id=p2")
+    expect(live).toHaveTextContent("Couldn't update: Offline")
+    await go("/project?id=p1")
+    expect(shown()).toHaveTextContent("Offline · Garden tasks last checked")
+    expect(live).toBeEmptyDOMElement()
+    expect(load).toHaveBeenCalledTimes(4)
+  })
+
+  it("uses the actual server time, keeps failed checks local and reports a full read", async () => {
+    jest.setSystemTime(new Date(2026, 10, 30, 18, 6, 30))
+    const load = jest.fn().mockResolvedValue(data)
+    const go = await start(load)
+    load.mockResolvedValueOnce({ ...data, check: { scope: "tasks:p1", at: Date.now() + 29_000 } })
+    await tick()
+    await act(() => jest.advanceTimersByTimeAsync(60_000))
+    load.mockRejectedValueOnce(new DataSourceError("Offline"))
+    await focus()
+    expect(shown()).toHaveTextContent("Offline · Garden tasks last checked 18:06")
+    await go("/project?id=p2")
+    expect(shown()).toHaveTextContent("Kitchen tasks checked just now")
+    expect(screen.getByRole("status")).toBeEmptyDOMElement()
+    await go("/project?id=p1")
+    expect(shown()).toHaveTextContent("Offline · Garden tasks last checked 18:06")
+    load.mockResolvedValueOnce({ ...data, check: { scope: "workspace", at: Date.now() + 30_000 } })
+    await tick()
+    expect(shown()).toHaveTextContent("Workspace checked just now")
+    expect(screen.getByRole("status")).toHaveTextContent("Updated again")
+    await go("/")
+    expect(load).toHaveBeenCalledTimes(5)
+  })
+
+  it("drops late results, skips hidden switches and checks a window outside its view", async () => {
+    const load = jest.fn().mockResolvedValue(data)
+    const go = await start(load)
+    let finish!: (value: Workspace) => void
+    load.mockReturnValueOnce(new Promise(resolve => (finish = resolve)))
+    await tick()
+    await go("/project?id=p2")
+    await act(async () => finish(workspace("in progress")))
+    expect(screen.getByTestId("probe")).toHaveTextContent("ready: todo")
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" })
+    try {
+      await go("/project?id=p2&task=t1")
+      expect(load).toHaveBeenCalledTimes(3)
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState
+    }
+    await focus()
+    expect(load).toHaveBeenLastCalledWith(expect.anything(), "workspace")
+    expect(load).toHaveBeenCalledTimes(4)
   })
 })
 
@@ -410,6 +547,43 @@ describe("live body and comments in an open task window", () => {
     await tick()
     await tick()
     expect(loadTaskContent).toHaveBeenCalledTimes(2)
+  })
+
+  it("checks an open task's comments independently even when the project check fails", async () => {
+    navigation.pathname = "/project"
+    navigation.search = "id=p1&task=t1"
+    const loadWorkspace = jest
+      .fn()
+      .mockResolvedValueOnce(edited("2026-11-29T20:00:00"))
+      .mockRejectedValueOnce(new DataSourceError("Offline"))
+    const loadTaskContent = jest.fn().mockResolvedValue(content("Water daily"))
+    const loadTaskComments = jest.fn().mockResolvedValue({
+      comments: [comment("c1", "Seeds bought")],
+      commentsTruncated: false,
+    })
+    try {
+      renderWithData(
+        <>
+          <ActiveView />
+          <UpdatedIndicator />
+          <TaskWindow taskId="t1" />
+        </>,
+        {
+          ...source(loadWorkspace),
+          loadTaskContent,
+          loadTaskComments,
+        },
+      )
+      await act(() => jest.advanceTimersByTimeAsync(0))
+      await tick()
+      expect(loadWorkspace).toHaveBeenLastCalledWith(expect.anything(), "tasks:p1")
+      expect(screen.getByTestId("updated-indicator")).toHaveTextContent("Offline · Garden tasks last checked")
+      expect(screen.getByText("Seeds bought")).toBeInTheDocument()
+      expect(loadTaskContent).toHaveBeenCalledTimes(1)
+      expect(loadTaskComments).toHaveBeenCalledTimes(1)
+    } finally {
+      navigation.reset()
+    }
   })
 
   it("checks the comments on their own at the next focus and shows a new one", async () => {

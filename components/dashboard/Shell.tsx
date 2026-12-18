@@ -7,12 +7,13 @@ import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import { relativeTime, timeOrDateTime } from "@/lib/data/format"
+import type { CheckScope } from "@/lib/data/source"
 import { filterByStage } from "@/lib/data/stage-filter"
 import { groupByArea, isOpen } from "@/lib/data/tasks"
 import type { Project } from "@/lib/data/types"
 import { WORDMARK } from "@/components/typography"
 import { APP_FRAME_ID, SIDEBAR_ID } from "@/lib/dom"
-import { HOME, PROJECT_LIST, projectHref } from "@/lib/routes"
+import { HOME, PROJECT_DOCS, PROJECT_GRAPH, PROJECT_LIST, projectHref } from "@/lib/routes"
 import { ThemeToggle } from "../ThemeToggle"
 import { ContextMenu, menuPosition, type MenuPosition } from "./ContextMenu"
 import { copyableLink } from "./CopyLinkButton"
@@ -48,6 +49,7 @@ const PAGE_AREA = "px-6 pt-5 pb-24 md:px-10"
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <TabsProvider>
+      <ActiveView />
       <div id={APP_FRAME_ID} className="flex min-h-screen flex-col md:flex-row">
         <aside id={SIDEBAR_ID} className={SIDEBAR_FRAME}>
           <Sidebar />
@@ -68,6 +70,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <WindowModal />
     </TabsProvider>
   )
+}
+
+/** URL hooks stay inside the shell's Suspense boundary, including in the static demo. */
+export function ActiveView() {
+  const { workspace, status, source, setView } = useData()
+  const path = usePathname()
+  const id = useSearchParams().get("id")
+  const task = useOpenTaskId()
+  const doc = useOpenDocId()
+  let scope: CheckScope = "workspace"
+  // A window can open over any view. If the project query wouldn't include it, cover both.
+  if (id && workspace.projects.some(p => p.id === id)) {
+    if (
+      (path === PROJECT_LIST || path === PROJECT_GRAPH) &&
+      !doc &&
+      (!task || workspace.tasks.some(t => t.id === task && t.projectId === id))
+    )
+      scope = `tasks:${id}`
+    if (path === PROJECT_DOCS && !task && (!doc || workspace.docs.some(d => d.id === doc && d.projectId === id)))
+      scope = `docs:${id}`
+  }
+  useEffect(() => {
+    if (status === "ready" && source === "notion") setView({ scope, path: id ? `${path}?id=${id}` : path })
+  }, [scope, path, id, status, source, setView])
+  return null
 }
 
 /**
@@ -417,19 +444,12 @@ function ProjectLink({
  * every minute.
  */
 export function UpdatedIndicator() {
-  const { lastSync, status, source, refreshError } = useData()
+  const { lastSync, status, source, refreshError, checkScope, workspace, announcement } = useData()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 15_000)
     return () => clearInterval(id)
   }, [])
-  // "Updated again" after a failure clears, until the next failure (state adjusted while rendering).
-  const [prevError, setPrevError] = useState(refreshError)
-  const [recovered, setRecovered] = useState(false)
-  if (refreshError !== prevError) {
-    setPrevError(refreshError)
-    setRecovered(prevError !== null && refreshError === null)
-  }
 
   if (status === "error") return null
   if (status === "loading" || lastSync === null) {
@@ -442,25 +462,29 @@ export function UpdatedIndicator() {
   }
   // A load newer than the last tick reads as "just now" right away.
   const label = relativeTime(lastSync, Math.max(now, lastSync))
+  const [kind, id] = checkScope.split(":")
+  const project = workspace.projects.find(p => p.id === id)
+  const subject = project ? `${project.name} ${kind}` : "Workspace"
   const dot = refreshError
     ? "bg-amber-500"
     : label === "just now"
       ? "bg-(--fresh)"
       : "bg-neutral-300 dark:bg-neutral-600"
-  const announcement = refreshError ? `Couldn't update: ${refreshError}` : recovered ? "Updated again" : ""
   return (
-    <div className="flex items-start gap-2 text-xs text-muted">
+    <div className="flex min-w-0 max-w-1/2 items-start gap-2 text-xs wrap-anywhere text-muted">
       <span aria-hidden className={`mt-1 size-2 shrink-0 rounded-full ${dot}`} />
       {refreshError ? (
         <p data-testid="updated-indicator">
-          <span className="text-(--blocking-fg)">Couldn&apos;t update: {refreshError}</span> · Data from{" "}
+          <span className="text-(--blocking-fg)">Couldn&apos;t update: {refreshError}</span> · {subject} last checked{" "}
           {timeOrDateTime(lastSync, Math.max(now, lastSync))}
         </p>
       ) : (
-        <p data-testid="updated-indicator">Updated {label}</p>
+        <p data-testid="updated-indicator">
+          {subject} checked {label}
+        </p>
       )}
       <p role="status" aria-live="polite" className="sr-only">
-        {announcement}
+        {announcement.message && <span key={announcement.sequence}>{announcement.message}</span>}
       </p>
     </div>
   )

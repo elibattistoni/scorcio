@@ -1,4 +1,5 @@
 import "server-only"
+import type { CheckScope, WorkspaceResult } from "@/lib/data/source"
 import type { Doc, Project, Task, Workspace } from "@/lib/data/types"
 import { notionTokenGeneration } from "./client"
 import { recordDiagnostic, type RecordDiagnostic } from "./diagnostics.local"
@@ -6,16 +7,15 @@ import { rateLimitWaitMs } from "./errors"
 import { readWorkspace } from "./workspace"
 
 // Live updates, server side. The server keeps the last workspace it read (the only cache: Notion stays
-// the database) and keeps it current with "changed since" queries: one query per data source, a handful
-// of rows. Every browser tab polls the same snapshot, so more tabs don't mean more Notion requests.
+// the database). Tabs share a snapshot, but a check for one project can't cover another project.
 //
 // - Last edited is rounded down to the minute, and this machine's clock can differ from Notion's: each
 //   check asks for the rows edited since SINCE_OVERLAP_MS (2 min) before the previous check started,
 //   so a clock up to about a minute ahead or behind misses nothing. Rows seen before come back and
 //   replace themselves with their current values (the merge compares nothing by timestamp).
 // - Elapsed times (the gap between checks, the full read, a 429's wait) use a monotonic clock: a change
-//   of this machine's clock can't freeze the checks or skip a full read. The wall clock only gives the
-//   "changed since" date sent to Notion.
+//   of this machine's clock can't freeze the checks or skip a full read. Wall time gives the "changed
+//   since" date and the check time shown in the browser.
 // - "Changed since" can't see rows that left: a page moved to the trash is no longer returned. A full
 //   read every FULL_READ_MS drops them, and also picks up any change Notion didn't stamp on the row.
 // - A 429 or 529 from Notion pauses requests until its Retry-After is over (client.ts),
@@ -42,12 +42,19 @@ interface Snapshot {
   docs: Map<string, Doc>
   /** Start of the last full read (monotonic clock). */
   fullAt: number
-  /** Start of the last successful check, full or changed rows (wall clock, ms since epoch: for sinceOf). */
-  checkedAt: number
+  /** The workspace check covers every scope until a more specific check succeeds. */
+  workspace: Stamp
+  partial: Map<CheckScope, Stamp>
   /** The token generation the rows were read with (client.ts). */
   token: number
   /** The workspace as the API returns it, built once per check. */
-  view: Workspace
+  view: WorkspaceResult
+}
+
+interface Stamp {
+  scope: CheckScope
+  at: number // wall clock: changed-since filter and visible check time
+  startedAt: number // monotonic clock: sharing recent checks
 }
 
 const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map(r => [r.id, r]))
@@ -68,8 +75,8 @@ export function sinceOf(checkedAt: number): string {
 
 export interface LiveWorkspaceOptions {
   /** Reads every row, or only the rows edited at or after `sinceISO`. */
-  read?: (sinceISO?: string) => Promise<Workspace>
-  /** Wall clock, ms since epoch: only for the "changed since" date sent to Notion. */
+  read?: typeof readWorkspace
+  /** Wall clock, ms since epoch: for "changed since" and the check time sent to the browser. */
   now?: () => number
   /** Monotonic clock, ms: for every elapsed time. */
   elapsed?: () => number
@@ -86,87 +93,114 @@ export function createLiveWorkspace({
   record = recordDiagnostic,
 }: LiveWorkspaceOptions = {}) {
   let snapshot: Snapshot | undefined
-  let inFlight: Promise<Workspace> | undefined
-  /**
-   * The last check (monotonic clock). A success: when it started. A failure: when the error arrived,
-   * the error, and how long to wait from then (a 429's Retry-After, else the gap). A wait counted from
-   * the start would end early by however long the check took.
-   */
-  let last: { at: number; ok: true } | { at: number; ok: false; error: unknown; waitMs: number } | undefined
+  let inFlight: { scope: CheckScope; run: Promise<WorkspaceResult> } | undefined
+  const failures = new Map<CheckScope, { until: number; error: unknown }>()
 
-  async function readAll(startedAt: number, wallAt: number, again = false): Promise<Workspace> {
+  function save(rows: Pick<Snapshot, "projects" | "tasks" | "docs">, stamp: Stamp, token: number, previous?: Snapshot) {
+    // Even a workspace delta covers every project. Discard older per-project cursors together.
+    const all = !previous || stamp.scope === "workspace"
+    if (all) failures.clear()
+    else failures.delete(stamp.scope)
+    const partial = all ? new Map<CheckScope, Stamp>() : previous.partial
+    if (!all) partial.set(stamp.scope, stamp)
+    const view = { ...viewOf(rows), check: { scope: stamp.scope, at: stamp.at } }
+    snapshot = {
+      ...rows,
+      token,
+      view,
+      partial,
+      fullAt: previous?.fullAt ?? stamp.startedAt,
+      workspace: all ? stamp : previous.workspace,
+    }
+    return view
+  }
+
+  async function readAll(stamp: Stamp, again = false): Promise<WorkspaceResult> {
     const token = tokenGeneration()
     const all = await read()
-    // The token was renewed while this read ran: some rows may come from the old one, so read once more.
-    // Only once: after a second renewal the rows go out, stored with the older token, and the next
-    // check reads everything again.
-    if (!again && tokenGeneration() !== token) return readAll(startedAt, wallAt, true)
+    // Retry once if the token changed during the read. A second renewal forces the next read too.
+    if (!again && tokenGeneration() !== token) return readAll(stamp, true)
     const rows = { projects: byId(all.projects), tasks: byId(all.tasks), docs: byId(all.docs) }
-    snapshot = { ...rows, fullAt: startedAt, checkedAt: wallAt, token, view: viewOf(rows) }
-    return snapshot.view
+    return save(rows, { ...stamp, scope: "workspace" }, token)
   }
 
-  async function check(startedAt: number, wallAt: number): Promise<Workspace> {
-    const current = snapshot
-    if (!current || startedAt - current.fullAt >= FULL_READ_MS || current.token !== tokenGeneration()) {
-      return readAll(startedAt, wallAt)
-    }
-    const changed = await read(sinceOf(current.checkedAt))
-    // The token was renewed during this check: its rows can't be merged into rows read with the old one.
-    if (current.token !== tokenGeneration()) return readAll(startedAt, wallAt)
-    // Applied in one go once every query has answered: a failed check changes nothing.
-    const rows = {
-      projects: new Map([...current.projects, ...byId(changed.projects)]),
-      tasks: new Map([...current.tasks, ...byId(changed.tasks)]),
-      docs: new Map([...current.docs, ...byId(changed.docs)]),
-    }
-    snapshot = { ...rows, fullAt: current.fullAt, checkedAt: wallAt, token: current.token, view: viewOf(rows) }
-    return snapshot.view
+  async function merge(current: Snapshot, stamp: Stamp, since: string) {
+    const changed = stamp.scope === "workspace" ? await read(since) : await read(since, stamp.scope)
+    if (current.token !== tokenGeneration()) return readAll(stamp)
+    // Only merge after all queries succeed. Missing rows can be moves or deletions: only a full
+    // read can remove them. A move returned for its new project replaces the original by ID.
+    return save(
+      {
+        projects: new Map([...current.projects, ...byId(changed.projects)]),
+        tasks: new Map([...current.tasks, ...byId(changed.tasks)]),
+        docs: new Map([...current.docs, ...byId(changed.docs)]),
+      },
+      stamp,
+      current.token,
+      current,
+    )
   }
 
-  return {
-    /**
-     * The current workspace. Asks Notion at most once per MIN_CHECK_GAP_MS, however many tabs poll:
-     * a request in the gap gets the last answer (the snapshot, or the same error), and a request while
-     * a check runs shares it. After a 429 the same error comes back until Notion's Retry-After is over.
-     */
-    load(): Promise<Workspace> {
-      if (inFlight) {
+  function load(requested: CheckScope = "workspace", signal?: AbortSignal): Promise<WorkspaceResult> {
+    // Drop canceled waiters before starting work. A running check may still serve other tabs.
+    if (signal?.aborted) return Promise.reject(signal.reason)
+    // Only known projects get separate queries and cache entries. Unknown IDs share the
+    // workspace check, which can also discover newly created projects.
+    if (requested !== "workspace" && !snapshot?.projects.has(requested.split(":")[1])) requested = "workspace"
+    // Serialize different scopes so two merges can't overwrite each other. After waiting, check
+    // coverage again: the first check may have turned into a full read (e.g. token renewal).
+    if (inFlight) {
+      if (inFlight.scope === "workspace" || inFlight.scope === requested) {
         record({ kind: "shared", category: "workspace" })
-        return inFlight
+        return inFlight.run
       }
-      const startedAt = elapsed()
-      if (last && !last.ok && startedAt - last.at < last.waitMs) {
+      const retry = () => load(requested, signal)
+      return inFlight.run.then(retry, retry)
+    }
+    const startedAt = elapsed()
+    for (const [scope, failure] of failures) {
+      if (startedAt >= failure.until) failures.delete(scope)
+      else if (scope === "workspace" || scope === requested) {
         record({ kind: "cooldown", category: "workspace" })
-        return Promise.reject(last.error)
+        return Promise.reject(failure.error)
       }
-      // Only rows read with the current token (a request for a task's page may have renewed it meanwhile).
-      if (last && startedAt - last.at < MIN_CHECK_GAP_MS && snapshot?.token === tokenGeneration()) {
-        record({ kind: "cache-hit", category: "workspace" })
-        return Promise.resolve(snapshot.view)
-      }
-      const run = check(startedAt, now()).then(
-        view => {
-          last = { at: startedAt, ok: true }
-          return view
-        },
-        (error: unknown) => {
-          last = { at: elapsed(), ok: false, error, waitMs: Math.max(MIN_CHECK_GAP_MS, rateLimitWaitMs(error) ?? 0) }
-          throw error
-        },
+    }
+    const current = snapshot
+    const full = !current || startedAt - current.fullAt >= FULL_READ_MS || current.token !== tokenGeneration()
+    const scope = full ? "workspace" : requested
+    const stamp = { scope, startedAt, at: now() }
+    const last = current?.partial.get(scope) ?? current?.workspace
+    if (!full && last && startedAt - last.startedAt < MIN_CHECK_GAP_MS) {
+      record({ kind: "cache-hit", category: "workspace" })
+      // Another scope may have changed the rows since this scope's last successful check.
+      return Promise.resolve(
+        current.view.check?.scope === last.scope
+          ? current.view
+          : { ...current.view, check: { scope: last.scope, at: last.at } },
       )
-      inFlight = run
-      void run
-        .finally(() => {
-          if (inFlight === run) inFlight = undefined
+    }
+    const check = full || !last ? readAll(stamp) : merge(current, stamp, sinceOf(last.at))
+    const run = check
+      .catch((error: unknown) => {
+        const wait = rateLimitWaitMs(error)
+        // A token change invalidates every scope, including a failed full read inside merge.
+        const failedScope = wait !== null || current?.token !== tokenGeneration() ? "workspace" : scope
+        if (failedScope === "workspace") failures.clear()
+        failures.set(failedScope, {
+          until: elapsed() + Math.max(MIN_CHECK_GAP_MS, wait ?? 0),
+          error,
         })
-        .catch(() => {}) // the callers handle the error; this chain only clears the shared check
-      return run
-    },
+        throw error
+      })
+      .finally(() => {
+        inFlight = undefined
+      })
+    inFlight = { scope, run }
+    return run
   }
+
+  return { load }
 }
 
 const live = createLiveWorkspace()
-
-/** The workspace for the API route: see createLiveWorkspace. */
-export const loadWorkspace = () => live.load()
+export const loadWorkspace = live.load

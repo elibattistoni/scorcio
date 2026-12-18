@@ -1,6 +1,6 @@
 // Live updates, browser side: when to check the data source again. The server keeps the Notion side
 // cheap (lib/notion/live-workspace.ts); this decides when a tab asks. There is no timer: a tab checks
-// when it loads, when its window gets focus or the tab comes back, and on ⌘R (which reloads the page),
+// when it loads, switches to a stale view, gets focus or comes back, and on ⌘R (which reloads the page),
 // so a window left in the background or idle sends nothing (decided on 9 Dec 2026, README "Live updates").
 
 /**
@@ -25,21 +25,23 @@ export interface CheckOptions {
    * which come with its first load). The start then counts as a check for the gap.
    */
   immediate?: boolean
+  /** Switching views: apply the same visibility and gap rules as a focus event. */
+  resumeFrom?: number
 }
 
 /**
  * Runs `check` now, then each time the window gets focus or the page becomes visible again, at most
  * once every `gapMs` and one check at a time. A wake within the gap is dropped, not delayed: nothing is
  * ever scheduled. A check that throws is tried again only at a later wake (or a reload), so a Notion
- * outage costs one check per return to the window. Returns a stop function, which also aborts the
- * check in flight.
+ * outage costs one check per return to the window. Call stop.wake() on navigation to apply the
+ * same guard without replacing the listener. Calling stop() also aborts the check in flight.
  */
 export function checkOnWake(
   check: (signal: AbortSignal) => Promise<unknown>,
-  { gapMs = CHECK_GAP_MS, now = Date.now, immediate = true }: CheckOptions = {},
-): () => void {
+  { gapMs = CHECK_GAP_MS, now = Date.now, immediate = true, resumeFrom }: CheckOptions = {},
+) {
   let controller: AbortController | undefined
-  let lastStart = immediate ? -Infinity : now()
+  let lastStart = resumeFrom ?? (immediate ? -Infinity : now())
   let running = false
   let stopped = false
 
@@ -65,13 +67,15 @@ export function checkOnWake(
   }
 
   // The first load runs even in a background tab: the page needs its data.
-  if (immediate) void run()
+  if (resumeFrom !== undefined) wake()
+  else if (immediate) void run()
   window.addEventListener("focus", wake)
   document.addEventListener("visibilitychange", wake)
-  return () => {
+  const stop = () => {
     stopped = true
     controller?.abort()
     window.removeEventListener("focus", wake)
     document.removeEventListener("visibilitychange", wake)
   }
+  return Object.assign(stop, { wake })
 }

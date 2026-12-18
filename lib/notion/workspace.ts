@@ -1,6 +1,7 @@
 import "server-only"
 import { isFullPage, type Client } from "@notionhq/client"
 import { toLocalISO } from "@/lib/data/format"
+import type { CheckScope } from "@/lib/data/source"
 import {
   AREAS,
   STAGES,
@@ -162,8 +163,8 @@ export function mapDoc(page: PageLike): Doc {
 export type QueryFilter = NonNullable<Parameters<Client["dataSources"]["query"]>[0]["filter"]>
 
 /** Rows whose Last edited is at or after `sinceISO` (a UTC ISO date-time). */
-export const editedSince = (sinceISO: string): QueryFilter => ({
-  timestamp: "last_edited_time",
+export const editedSince = (sinceISO: string) => ({
+  timestamp: "last_edited_time" as const,
   last_edited_time: { on_or_after: sinceISO },
 })
 
@@ -284,18 +285,24 @@ export async function completeRelations(
  * 25 (at most MAX_RELATION_REQUESTS per load).
  *
  * With `sinceISO`, only the rows edited at or after it (live updates, see live-workspace.ts): one
- * query per data source, usually returning a handful of rows. Rows in the trash never come back.
+ * query per selected data source. Project checks query only Tasks or Documents and filter on the
+ * Project relation too. Rows in the trash never come back.
  */
-export async function readWorkspace(sinceISO?: string): Promise<Workspace> {
-  const filter = sinceISO ? editedSince(sinceISO) : undefined
+export async function readWorkspace(sinceISO?: string, scope: CheckScope = "workspace"): Promise<Workspace> {
+  const all = scope === "workspace"
+  const since = sinceISO ? editedSince(sinceISO) : undefined
+  const project = { property: "Project", relation: { contains: scope.split(":")[1] } }
+  const filter: QueryFilter | undefined = all ? since : since ? { and: [project, since] } : project
   const [projects, tasks, docs] = await readWithNotion(notion =>
     Promise.all([
-      queryAll(notion, PROJECTS_DS, paceQuery, filter),
-      queryAll(notion, TASKS_DS, paceQuery, filter).then(async pages => {
-        await completeRelations(readWithNotion, pages)
-        return pages
-      }),
-      queryAll(notion, DOCUMENTS_DS, paceQuery, filter),
+      all ? queryAll(notion, PROJECTS_DS, paceQuery, filter) : [],
+      all || scope.startsWith("tasks:")
+        ? queryAll(notion, TASKS_DS, paceQuery, filter).then(async pages => {
+            await completeRelations(readWithNotion, pages)
+            return pages
+          })
+        : [],
+      all || scope.startsWith("docs:") ? queryAll(notion, DOCUMENTS_DS, paceQuery, filter) : [],
     ]),
   )
   return {

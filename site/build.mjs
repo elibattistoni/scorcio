@@ -35,7 +35,7 @@ const NOTION_MARKERS = ["api/workspace", "api/tasks", "notionhq", "api.notion.co
 /**
  * Each figure on the page, with what the README must still say for it. The README is the source:
  * when a figure changes there, this check fails until the page follows. `page` is text, or a pattern
- * when a figure alone isn't unique on the page (the 3 must sit next to its own caption).
+ * when a figure alone isn't unique on the page (the 1 must sit next to its own caption).
  */
 const FIGURES = [
   {
@@ -43,8 +43,9 @@ const FIGURES = [
     readme: /0 requests while Scorcio is in the background/,
   },
   {
-    page: /<span class="h figure-n">3<\/span>\s*<span class="figure-label">requests per check<\/span>/,
-    readme: /a check is 3 requests/,
+    page: /<span class="h figure-n">1<\/span>\s*<span class="figure-label">request per project check between full reads \(3\+ per full read\)<\/span>/,
+    readme:
+      /Between full reads, checking a project for changes takes 1 request to Notion and checking the workspace takes 3 requests[^.]*\. A full read takes at least 3 requests/,
   },
   { page: "0.7 s", readme: /all 119 tasks load in 2 requests, about 0\.7 s/ },
   { page: "to load 119 tasks, in 2 requests", readme: /all 119 tasks load in 2 requests/ },

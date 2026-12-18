@@ -7,10 +7,17 @@ import type { DocContent, TaskComments, TaskContent, TaskTimeLog, Workspace } fr
 
 export type SourceKind = "notion" | "demo"
 
+/** List and Graph share one check. A workspace check covers every project and both kinds of rows. */
+export type CheckScope = "workspace" | `tasks:${string}` | `docs:${string}`
+export interface WorkspaceResult extends Workspace {
+  /** The server's actual check, including when a cached answer is reused. Absent for demo data. */
+  check?: { scope: CheckScope; at: number }
+}
+
 export interface DataSource {
   kind: SourceKind
   /** Projects, tasks (properties only) and docs. */
-  loadWorkspace(signal?: AbortSignal): Promise<Workspace>
+  loadWorkspace(signal?: AbortSignal, scope?: CheckScope): Promise<WorkspaceResult>
   /** The body and page-level comments of one task. */
   loadTaskContent(taskId: string, signal?: AbortSignal): Promise<TaskContent>
   /** The page-level comments of one task alone: an open task window polls them (see useTaskContent). */
