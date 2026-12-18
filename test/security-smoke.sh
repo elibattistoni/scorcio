@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the request boundary on the built app (run `npm run build` first): Host check and security
 # headers as a browser would see them. Starts `next start` on 127.0.0.1:4310 and stops it at the end.
-# Requests only pages, static files and the health route (which never reads Notion), so it needs no
+# Requests only pages, static files, the health route and the isolated diagnostics log, so it needs no
 # Notion token and never reads Notion (the pages load their data in the browser, which curl doesn't
 # run). The other API routes are requested only with a foreign Host, which never reaches them.
 set -euo pipefail
@@ -20,7 +20,7 @@ if curl -s -o /dev/null "$BASE/"; then
   exit 1
 fi
 
-npx next start --hostname 127.0.0.1 --port 4310 >"$TMP/server.log" 2>&1 &
+SCORCIO_DIAGNOSTICS_DIR="$TMP/diagnostics" npx next start --hostname 127.0.0.1 --port 4310 >"$TMP/server.log" 2>&1 &
 SERVER_PID=$!
 trap 'kill "$SERVER_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
@@ -165,6 +165,14 @@ curl -s -D "$TMP/health.h" -o /dev/null "$BASE/api/health"
 check "health API has a CSP" test -n "$(header content-security-policy "$TMP/health.h")"
 check "health API is never cached" test "$(header cache-control "$TMP/health.h")" = "no-store"
 expect_status "foreign Host, health API" 403 -H "$FOREIGN" "$BASE/api/health"
+expect_status "own Host, diagnostics API" 200 "$BASE/api/diagnostics"
+curl -s -D "$TMP/diagnostics.h" -o "$TMP/diagnostics.json" "$BASE/api/diagnostics"
+check "diagnostics API is never cached" test "$(header cache-control "$TMP/diagnostics.h")" = "no-store"
+check "isolated diagnostics contain no Notion requests" node -e '
+  const data = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
+  if (data.counts.request !== 0 || data.entries.length !== 0) process.exit(1)
+' "$TMP/diagnostics.json"
+expect_status "foreign Host, diagnostics API" 403 -H "$FOREIGN" "$BASE/api/diagnostics"
 
 # Known exception: Next.js's path-cleanup redirects (trailing or double slash) answer before proxy.ts.
 # They must carry no page content, and point back to the same origin, where the check applies.

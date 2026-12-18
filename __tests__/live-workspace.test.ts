@@ -52,10 +52,12 @@ function setup() {
   let mono = 1_000
   let token = 0
   const read = jest.fn<Promise<Workspace>, [string?, CheckScope?]>()
-  const live = createLiveWorkspace({ read, now: () => wall, elapsed: () => mono, tokenGeneration: () => token })
+  const record = jest.fn()
+  const live = createLiveWorkspace({ read, record, now: () => wall, elapsed: () => mono, tokenGeneration: () => token })
   return {
     live,
     read,
+    record,
     /** The token was renewed after a 401 (client.ts resetNotion). */
     renewToken: () => token++,
     advance: (ms: number) => {
@@ -97,6 +99,12 @@ describe("rateLimitWaitMs", () => {
   })
   it("takes Retry-After: 0 as no wait", () => {
     expect(rateLimitWaitMs(limited({ "retry-after": "0" }))).toBe(0)
+  })
+  it("uses a 529's explicit Retry-After, otherwise leaves backoff to the SDK", () => {
+    const overload = (headers: unknown) => ({ code: "service_overload", headers })
+    expect(rateLimitWaitMs(overload(new Headers({ "Retry-After": "30" })))).toBe(30_000)
+    expect(rateLimitWaitMs(overload(new Headers()))).toBeNull()
+    expect(rateLimitWaitMs(overload(new Headers({ "Retry-After": "invalid" })))).toBeNull()
   })
   it("never waits longer than MAX_RATE_LIMIT_WAIT_MS, and ignores forms other than whole seconds", () => {
     expect(rateLimitWaitMs(limited({ "retry-after": "86400" }))).toBe(MAX_RATE_LIMIT_WAIT_MS)
@@ -163,7 +171,7 @@ describe("live workspace", () => {
   })
 
   it("shares matching checks, serializes two projects and keeps independent change windows", async () => {
-    const { live, read, advance } = setup()
+    const { live, read, advance, record } = setup()
     read.mockResolvedValue(ws([]))
     expect((await live.load("tasks:a")).check).toEqual({ scope: "workspace", at: T0 })
     advance(90_000)
@@ -182,6 +190,11 @@ describe("live workspace", () => {
     expect(cached.check).toEqual({ scope: "tasks:a", at: T0 + 90_000 })
     expect(cached.tasks).toHaveLength(2)
     expect(read).toHaveBeenCalledTimes(3)
+    // B waited for A and ran its own query. Only the second caller for A shared a result.
+    expect(record.mock.calls).toEqual([
+      [{ kind: "shared", category: "workspace" }],
+      [{ kind: "cache-hit", category: "workspace" }],
+    ])
 
     advance(65_000)
     await live.load("tasks:a")

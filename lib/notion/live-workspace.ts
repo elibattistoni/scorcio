@@ -2,6 +2,7 @@ import "server-only"
 import type { CheckScope, WorkspaceResult } from "@/lib/data/source"
 import type { Doc, Project, Task, Workspace } from "@/lib/data/types"
 import { notionTokenGeneration } from "./client"
+import { recordDiagnostic, type RecordDiagnostic } from "./diagnostics.local"
 import { rateLimitWaitMs } from "./errors"
 import { readWorkspace } from "./workspace"
 
@@ -17,7 +18,7 @@ import { readWorkspace } from "./workspace"
 //   since" date and the check time shown in the browser.
 // - "Changed since" can't see rows that left: a page moved to the trash is no longer returned. A full
 //   read every FULL_READ_MS drops them, and also picks up any change Notion didn't stamp on the row.
-// - A 429 from Notion pauses every request this server sends until its Retry-After is over (client.ts),
+// - A 429 or 529 from Notion pauses requests until its Retry-After is over (client.ts),
 //   and here every tab gets the same error without even starting a check until then.
 // - After the token is renewed (a 401, client.ts), the next answer comes from a full read: a new token
 //   may see fewer pages, and rows read with the old one must not stay in the snapshot.
@@ -81,6 +82,7 @@ export interface LiveWorkspaceOptions {
   elapsed?: () => number
   /** Changes each time the Notion token is renewed (client.ts). */
   tokenGeneration?: () => number
+  record?: RecordDiagnostic
 }
 
 export function createLiveWorkspace({
@@ -88,6 +90,7 @@ export function createLiveWorkspace({
   now = Date.now,
   elapsed = () => performance.now(),
   tokenGeneration = notionTokenGeneration,
+  record = recordDiagnostic,
 }: LiveWorkspaceOptions = {}) {
   let snapshot: Snapshot | undefined
   let inFlight: { scope: CheckScope; run: Promise<WorkspaceResult> } | undefined
@@ -147,14 +150,20 @@ export function createLiveWorkspace({
     // Serialize different scopes so two merges can't overwrite each other. After waiting, check
     // coverage again: the first check may have turned into a full read (e.g. token renewal).
     if (inFlight) {
-      if (inFlight.scope === "workspace" || inFlight.scope === requested) return inFlight.run
+      if (inFlight.scope === "workspace" || inFlight.scope === requested) {
+        record({ kind: "shared", category: "workspace" })
+        return inFlight.run
+      }
       const retry = () => load(requested, signal)
       return inFlight.run.then(retry, retry)
     }
     const startedAt = elapsed()
     for (const [scope, failure] of failures) {
       if (startedAt >= failure.until) failures.delete(scope)
-      else if (scope === "workspace" || scope === requested) return Promise.reject(failure.error)
+      else if (scope === "workspace" || scope === requested) {
+        record({ kind: "cooldown", category: "workspace" })
+        return Promise.reject(failure.error)
+      }
     }
     const current = snapshot
     const full = !current || startedAt - current.fullAt >= FULL_READ_MS || current.token !== tokenGeneration()
@@ -162,6 +171,7 @@ export function createLiveWorkspace({
     const stamp = { scope, startedAt, at: now() }
     const last = current?.partial.get(scope) ?? current?.workspace
     if (!full && last && startedAt - last.startedAt < MIN_CHECK_GAP_MS) {
+      record({ kind: "cache-hit", category: "workspace" })
       // Another scope may have changed the rows since this scope's last successful check.
       return Promise.resolve(
         current.view.check?.scope === last.scope

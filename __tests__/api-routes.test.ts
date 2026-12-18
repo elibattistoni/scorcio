@@ -2,12 +2,14 @@
 import { GET as getHealth } from "@/app/api/health/route.local"
 import { GET as getWorkspace } from "@/app/api/workspace/route.local"
 import { loadWorkspace } from "@/lib/notion/live-workspace"
+import { GET as getDiagnostics } from "@/app/api/diagnostics/route.local"
 import { GET as getComments } from "@/app/api/tasks/[taskId]/comments/route.local"
 import { GET as getContent } from "@/app/api/tasks/[taskId]/content/route.local"
 import { GET as getDocContent } from "@/app/api/docs/[docId]/content/route.local"
 import { GET as getTimeLog } from "@/app/api/tasks/[taskId]/time-log/route.local"
 import { loadDocContent, loadTaskComments, loadTaskContent } from "@/lib/notion/content"
 import { loadTaskTimeLog } from "@/lib/notion/time-log"
+import { readDiagnostics } from "@/lib/notion/diagnostics.local"
 
 jest.mock("@/lib/notion/content", () => ({
   loadTaskContent: jest.fn(),
@@ -19,6 +21,8 @@ const mockComments = jest.mocked(loadTaskComments)
 const mockDoc = jest.mocked(loadDocContent)
 jest.mock("@/lib/notion/time-log", () => ({ loadTaskTimeLog: jest.fn() }))
 const mockTimeLog = jest.mocked(loadTaskTimeLog)
+jest.mock("@/lib/notion/diagnostics.local", () => ({ readDiagnostics: jest.fn() }))
+const mockDiagnostics = jest.mocked(readDiagnostics)
 
 jest.mock("@/lib/notion/live-workspace", () => ({ loadWorkspace: jest.fn() }))
 describe("GET /api/workspace", () => {
@@ -160,6 +164,37 @@ describe("GET /api/health", () => {
     expect(res.status).toBe(200)
     expect(res.headers.get("cache-control")).toBe("no-store")
     expect(await res.json()).toEqual({ app: "scorcio" })
+  })
+})
+
+describe("GET /api/diagnostics", () => {
+  beforeEach(() => mockDiagnostics.mockReset())
+
+  it("reads only local diagnostics, never caches the answer and accepts a start time", async () => {
+    const fetch = jest.spyOn(globalThis, "fetch")
+    try {
+      const summary = { oldestRetainedAt: 10, counts: { request: 0 }, byStatus: {}, byCategory: {}, entries: [] }
+      mockDiagnostics.mockReturnValue(summary)
+      const res = getDiagnostics(new Request("http://127.0.0.1:4310/api/diagnostics?since=2026-12-18T05:00:00Z"))
+      expect(mockDiagnostics).toHaveBeenCalledWith(Date.parse("2026-12-18T05:00:00Z"))
+      expect(res.status).toBe(200)
+      expect(res.headers.get("cache-control")).toBe("no-store")
+      expect(await res.json()).toEqual(summary)
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      fetch.mockRestore()
+    }
+  })
+
+  it("rejects an invalid start time and returns a safe storage error", async () => {
+    expect(getDiagnostics(new Request("http://127.0.0.1:4310/api/diagnostics?since=bad")).status).toBe(400)
+    expect(mockDiagnostics).not.toHaveBeenCalled()
+    mockDiagnostics.mockImplementation(() => {
+      throw new Error("private-path")
+    })
+    const res = getDiagnostics(new Request("http://127.0.0.1:4310/api/diagnostics"))
+    expect(res.status).toBe(503)
+    expect(await res.json()).toEqual({ error: "Couldn't read local Notion diagnostics." })
   })
 })
 

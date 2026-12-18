@@ -1,6 +1,14 @@
 /** @jest-environment node */
 import { Client } from "@notionhq/client"
-import { CLIENT_OPTIONS, getNotion, notionTokenGeneration, readWithNotion, resetNotion } from "@/lib/notion/client"
+import {
+  CLIENT_OPTIONS,
+  createRateLimitPause,
+  fetchWithDeadline,
+  getNotion,
+  notionTokenGeneration,
+  readWithNotion,
+  resetNotion,
+} from "@/lib/notion/client"
 import { readNotionToken, resetTokenCache } from "@/lib/notion/token"
 
 jest.mock("@notionhq/client", () => ({ Client: jest.fn().mockImplementation(opts => ({ opts })) }))
@@ -59,5 +67,24 @@ describe("Notion client", () => {
       }),
     ).rejects.toThrow("rate limited")
     expect(calls).toBe(1)
+  })
+
+  it("labels outgoing calls in a replayed read as token renewal retries", async () => {
+    const record = jest.fn()
+    const send = jest.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}))
+    try {
+      const fetchNotion = fetchWithDeadline(1000, createRateLimitPause(), record)
+      let first = true
+      await readWithNotion(async () => {
+        await fetchNotion("https://api.notion.com/v1/comments")
+        if (first) {
+          first = false
+          throw unauthorized
+        }
+      })
+      expect(record.mock.calls.map(([event]) => event.retry)).toEqual([undefined, "token-renewal"])
+    } finally {
+      send.mockRestore()
+    }
   })
 })
