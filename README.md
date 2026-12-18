@@ -199,7 +199,7 @@ The task window loads the page body and comments on its own (`lib/notion/content
 
 ## Project List
 
-The List measures its own width after the sidebar and page padding. At 44rem and above, scroll sideways through long names with the trackpad, Shift + wheel, the header arrows or the arrow keys with the List focused. The eight detail columns stay pinned on the right. Below 44rem, names wrap and stay on the left while the fields scroll, starting with Due. Tap a date to toggle the full local date and any supplied time. Yesterday, Today and Tomorrow give way to weekdays within six days and calendar dates from a week away.
+The List measures its own width after the sidebar and page padding. At 44rem and above, scroll sideways through long names with the trackpad, Shift + wheel, the header arrows or the arrow keys with the List focused. The eight detail columns stay pinned on the right. Below 44rem, names wrap and stay on the left while the fields scroll, starting with Due. Tap a date to toggle the full local date and any supplied time. The List uses Yesterday, Today and Tomorrow, then weekdays within six days and calendar dates from a week away. Due dates before yesterday always show the calendar date so that last Thursday and next Thursday are easy to tell apart.
 
 `ListRow.tsx` and `TaskList.module.css` keep this layout separate from Dashboard cards. All groups share one horizontal scroll area. Its header stays outside so it can stick to the page during vertical scrolling. The header mirrors the horizontal position, and both use the same grid widths. Keep the narrow track width explicit because WebKit can otherwise include the unwrapped name in the scroll distance.
 

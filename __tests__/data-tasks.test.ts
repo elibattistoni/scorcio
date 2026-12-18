@@ -94,6 +94,13 @@ describe("dates", () => {
     expect(listDate("2025-12-18", TODAY)).toBe("18 Dec 2025")
   })
 
+  it("distinguishes last Thursday from next Thursday in Due", () => {
+    expect(listDate("2026-11-26", TODAY, "date")).toBe("26 Nov")
+    expect(listDate("2026-12-03", TODAY, "date")).toBe("Thu")
+    expect(listDate("2026-11-27", TODAY, "date")).toBe("Yesterday")
+    expect(listDate("2026-12-30", "2027-01-01", "date")).toBe("30 Dec 2026")
+  })
+
   it("describes relative days and times", () => {
     expect(relativeDay("2026-11-28", TODAY)).toBe("today")
     expect(relativeDay("2026-12-01", TODAY)).toBe("in 3 days")

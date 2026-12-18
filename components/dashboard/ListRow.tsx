@@ -107,11 +107,13 @@ function ListDate({
   label,
   value,
   today,
+  past,
   className,
 }: {
   label: string
   value: string | null
   today: string
+  past?: "weekday" | "date"
   className?: string
 }) {
   const [expanded, setExpanded] = useState(false)
@@ -127,7 +129,7 @@ function ListDate({
       onClick={() => setExpanded(!expanded)}
     >
       <span className="sr-only">{label} </span>
-      <time dateTime={value}>{expanded ? full : listDate(value, today)}</time>
+      <time dateTime={value}>{expanded ? full : listDate(value, today, past)}</time>
     </button>
   )
 }
@@ -222,6 +224,7 @@ export function ListRow({ task, byId, nested, dimmed, expanded, subtaskCount = 0
         <ListDate
           label={overdue ? "Overdue" : "Due"}
           value={task.due}
+          past="date"
           today={today}
           className={
             overdue ? "font-medium text-(--danger-fg)" : dueToday ? "font-medium text-(--blocking-fg)" : undefined

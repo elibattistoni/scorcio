@@ -88,6 +88,12 @@ describe("TaskList", () => {
     expect(screen.queryByText("#security")).not.toBeInTheDocument()
   })
 
+  it("uses a calendar date for a due date two days ago", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const row = within(await screen.findByTestId("row-g2"))
+    expect(row.getByRole("button", { name: /^Overdue / })).toHaveTextContent(/^Overdue \d{1,2} [A-Z][a-z]{2}/)
+  })
+
   it("names the columns above the list", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const header = await screen.findByTestId("list-header")

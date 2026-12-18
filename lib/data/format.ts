@@ -42,13 +42,13 @@ function daysFrom(isoDate: string, today: string): number {
   return (Date.UTC(a.y, a.m - 1, a.d) - Date.UTC(b.y, b.m - 1, b.d)) / 86_400_000
 }
 
-/** Compact project List labels. A weekday alone is ambiguous a week or more away. */
-export function listDate(value: string, today: string): string {
+/** Due can be in either direction, so reserve weekday labels for upcoming deadlines. */
+export function listDate(value: string, today: string, past: "weekday" | "date" = "weekday"): string {
   const diff = daysFrom(value, today)
   if (diff === 0) return "Today"
   if (diff === 1) return "Tomorrow"
   if (diff === -1) return "Yesterday"
-  if (Math.abs(diff) < 7) {
+  if (Math.abs(diff) < 7 && (diff > 0 || past === "weekday")) {
     const { y, m, d } = parts(value)
     return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]
   }
