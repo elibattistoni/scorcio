@@ -83,7 +83,24 @@ function compareTasks(a: Task, b: Task, sortBy: SortBy, direction: SortDirection
   return x < y === (direction === "ascending") ? -1 : 1
 }
 
-/** Sorted by one value; the direction turns only that value around, not the tie-breakers (the last is the name). */
+// A task ID is the whole title or is followed by the middle-dot separator.
+const TASK_ID = /^(?:[A-Z][A-Z0-9]*-)?(\d+)(?=\s*·|$)/i
+
+/** Compare task IDs across both title formats (55 · … and SC-57 · …), then fall back to the title. */
+export function compareTaskTitles(a: Pick<Task, "name">, b: Pick<Task, "name">): number {
+  const x = TASK_ID.exec(a.name)?.[1]
+  const y = TASK_ID.exec(b.name)?.[1]
+
+  if (x !== undefined && y !== undefined) {
+    return x.localeCompare(y, undefined, { numeric: true }) || a.name.localeCompare(b.name)
+  }
+  // Keep unnumbered titles together after numbered ones so the ordering stays consistent.
+  if (x !== undefined) return -1
+  if (y !== undefined) return 1
+  return a.name.localeCompare(b.name)
+}
+
+/** The direction applies only to the primary value; the final tie-breaker is the task ID and title. */
 export function sortTasks(tasks: Task[], sortBy: SortBy, direction: SortDirection = DEFAULT_DIRECTION[sortBy]): Task[] {
   return [...tasks].sort((a, b) => {
     const order = compareTasks(a, b, sortBy, direction)
@@ -92,7 +109,7 @@ export function sortTasks(tasks: Task[], sortBy: SortBy, direction: SortDirectio
       const tie = compareTasks(a, b, key, DEFAULT_DIRECTION[key])
       if (tie !== 0) return tie
     }
-    return a.name.localeCompare(b.name)
+    return compareTaskTitles(a, b)
   })
 }
 

@@ -182,6 +182,35 @@ describe("sorting", () => {
     expect(sortTasks(created, "created", "ascending").map(t => t.id)).toEqual(["old", "new-high", "new-low"])
   })
 
+  it.each(["priority", "due", "created"] as const)(
+    "orders title IDs as the final %s tie-breaker in either direction",
+    sortBy => {
+      const titles = [
+        "SC-100 · Later",
+        "Zebra",
+        "SC-57 · Example",
+        "55 · Legacy",
+        "SC-7",
+        "12 · Legacy",
+        "SC-57 · Another",
+        "Alpha",
+      ]
+      const tasks = titles.map(name => task({ id: name }))
+      const expected = [
+        "SC-7",
+        "12 · Legacy",
+        "55 · Legacy",
+        "SC-57 · Another",
+        "SC-57 · Example",
+        "SC-100 · Later",
+        "Alpha",
+        "Zebra",
+      ]
+      expect(sortTasks(tasks, sortBy, "ascending").map(t => t.name)).toEqual(expected)
+      expect(sortTasks(tasks, sortBy, "descending").map(t => t.name)).toEqual(expected)
+    },
+  )
+
   it("the other way round, tasks without a value still last", () => {
     expect(sortTasks(list, "priority", "ascending").map(t => t.id)).toEqual([
       "low-soon",

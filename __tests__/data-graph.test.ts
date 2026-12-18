@@ -110,6 +110,17 @@ describe("buildProjectGraph: lanes", () => {
     expect(graph.lanes.map(l => l.key)).toEqual(["m1a", "m1b", "m2", NO_MILESTONE, OTHER_PROJECTS])
   })
 
+  it("orders same-release milestone lanes and picks the release fallback by task ID", () => {
+    const { graph, at } = place([
+      task({ id: "later", type: "milestone", name: "SC-100 · Later", release: "R0.1" }),
+      task({ id: "earlier", type: "milestone", name: "SC-57 · Earlier", release: "R0.1" }),
+      task({ id: "child", parentId: "later" }),
+      task({ id: "fallback", release: "R0.1" }),
+    ])
+    expect(graph.lanes.map(l => l.key)).toEqual(["earlier", "later"])
+    expect(at.fallback.lane).toBe("earlier")
+  })
+
   it("counts a milestone's sub-tasks and its own open blockers, and leaves out empty lanes", () => {
     const { graph } = place([
       task({ id: "m", type: "milestone", status: "done", blockedBy: ["x", "y"] }),
@@ -271,6 +282,25 @@ describe("buildProjectGraph: columns", () => {
 })
 
 describe("buildProjectGraph: rows and order", () => {
+  it("uses numeric task IDs after status and priority in the same graph cell", () => {
+    const { graph } = place([
+      task({ id: "hundred", name: "SC-100 · Later" }),
+      task({ id: "unnumbered", name: "Alpha" }),
+      task({ id: "legacy", name: "55 · Legacy" }),
+      task({ id: "fifty-seven", name: "SC-57 · Example" }),
+      task({ id: "urgent", name: "SC-200 · Urgent", priority: "urgent" }),
+      task({ id: "active", name: "SC-300 · Active", status: "in progress" }),
+    ])
+    expect(graph.cards.map(c => c.task.id)).toEqual([
+      "active",
+      "urgent",
+      "legacy",
+      "fifty-seven",
+      "hundred",
+      "unnumbered",
+    ])
+  })
+
   it("stacks a cell in progress first, then by priority, then by name, and lists cards column by column", () => {
     const { graph, at } = place([
       task({ id: "z", name: "Zeta", priority: "urgent" }),
