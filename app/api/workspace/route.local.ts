@@ -15,10 +15,11 @@ export async function GET(request: Request) {
       if ((kind !== "tasks" && kind !== "docs") || !project || !isCompactId(project)) {
         return apiError("Invalid project check.", 400)
       }
-      return apiJson(await loadWorkspace(`${kind}:${project}`))
+      return apiJson(await loadWorkspace(`${kind}:${project}`, request.signal))
     }
-    return apiJson(await loadWorkspace())
+    return apiJson(await loadWorkspace("workspace", request.signal))
   } catch (e) {
+    if (request.signal.aborted) throw e
     return notionErrorResponse(e)
   }
 }

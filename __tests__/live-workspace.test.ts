@@ -40,7 +40,8 @@ const task = (id: string, over: Partial<Task> = {}): Task => ({
   lastEdited: "2026-11-29T20:00:00",
   ...over,
 })
-const ws = (tasks: Task[], over: Partial<Workspace> = {}): Workspace => ({ projects: [], tasks, docs: [], ...over })
+const projects = ["a", "b"].map(id => ({ id, name: id, area: null, type: null, stage: null }))
+const ws = (tasks: Task[], over: Partial<Workspace> = {}): Workspace => ({ projects, tasks, docs: [], ...over })
 
 // 29 Nov 2026, 19:30:30 UTC: half a minute past the minute, to see the rounding.
 const T0 = Date.UTC(2026, 10, 29, 19, 30, 30)
@@ -112,6 +113,55 @@ describe("rateLimitWaitMs", () => {
 })
 
 describe("live workspace", () => {
+  it("shares one workspace check for unknown IDs queued behind a project check", async () => {
+    const { live, read, advance } = setup()
+    read.mockResolvedValue(ws([]))
+    await live.load()
+    advance(30_000)
+    const active = live.load("tasks:a")
+    const waiting = Array.from({ length: 12 }, (_, i) => live.load(`docs:${String(i).padStart(32, "0")}`))
+    await active
+    const replies = await Promise.all(waiting)
+    expect(replies.every(r => r === replies[0] && r.check?.scope === "workspace")).toBe(true)
+    expect(read.mock.calls).toEqual([[], [sinceOf(T0), "tasks:a"], [sinceOf(T0)]])
+  })
+
+  it("drops canceled waiters without interrupting a check shared by two tabs", async () => {
+    const { live, read, advance } = setup()
+    read.mockResolvedValue(ws([]))
+    await live.load()
+    advance(30_000)
+    const controller = new AbortController()
+    const first = live.load("tasks:a", controller.signal)
+    const shared = live.load("tasks:a")
+    const queued = live.load("docs:b", controller.signal)
+    controller.abort()
+    await expect(queued).rejects.toBe(controller.signal.reason)
+    expect(await shared).toBe(await first)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it("shares the wait after a project check renews the token and its full read fails", async () => {
+    const { live, read, advance, renewToken } = setup()
+    read.mockResolvedValue(ws([]))
+    await live.load()
+    advance(30_000)
+    const failure = new Error("offline")
+    read
+      .mockImplementationOnce(async () => {
+        renewToken()
+        return ws([])
+      })
+      .mockRejectedValueOnce(failure)
+    await expect(live.load("tasks:a")).rejects.toBe(failure)
+    advance(MIN_CHECK_GAP_MS - 1)
+    await expect(live.load("docs:b")).rejects.toBe(failure)
+    expect(read).toHaveBeenCalledTimes(3)
+    advance(1)
+    expect((await live.load("docs:b")).check?.scope).toBe("workspace")
+    expect(read).toHaveBeenLastCalledWith()
+  })
+
   it("shares matching checks, serializes two projects and keeps independent change windows", async () => {
     const { live, read, advance } = setup()
     read.mockResolvedValue(ws([]))

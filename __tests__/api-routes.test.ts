@@ -38,11 +38,11 @@ describe("GET /api/workspace", () => {
     const result = { projects: [], tasks: [], docs: [], check: { scope: "workspace" as const, at: 123 } }
     jest.mocked(loadWorkspace).mockResolvedValue(result)
     const response = await call(`?scope=docs&project=${id}`)
-    expect(loadWorkspace).toHaveBeenCalledWith(`docs:${id}`)
+    expect(loadWorkspace).toHaveBeenCalledWith(`docs:${id}`, expect.any(AbortSignal))
     expect(await response.json()).toEqual(result)
     expect(response.headers.get("cache-control")).toBe("no-store")
     await call("")
-    expect(loadWorkspace).toHaveBeenLastCalledWith()
+    expect(loadWorkspace).toHaveBeenLastCalledWith("workspace", expect.any(AbortSignal))
   })
 })
 

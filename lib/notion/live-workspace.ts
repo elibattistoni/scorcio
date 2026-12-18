@@ -138,12 +138,17 @@ export function createLiveWorkspace({
     )
   }
 
-  function load(requested: CheckScope = "workspace"): Promise<WorkspaceResult> {
+  function load(requested: CheckScope = "workspace", signal?: AbortSignal): Promise<WorkspaceResult> {
+    // Drop canceled waiters before starting work. A running check may still serve other tabs.
+    if (signal?.aborted) return Promise.reject(signal.reason)
+    // Only known projects get separate queries and cache entries. Unknown IDs share the
+    // workspace check, which can also discover newly created projects.
+    if (requested !== "workspace" && !snapshot?.projects.has(requested.split(":")[1])) requested = "workspace"
     // Serialize different scopes so two merges can't overwrite each other. After waiting, check
     // coverage again: the first check may have turned into a full read (e.g. token renewal).
     if (inFlight) {
       if (inFlight.scope === "workspace" || inFlight.scope === requested) return inFlight.run
-      const retry = () => load(requested)
+      const retry = () => load(requested, signal)
       return inFlight.run.then(retry, retry)
     }
     const startedAt = elapsed()
@@ -168,8 +173,10 @@ export function createLiveWorkspace({
     const run = check
       .catch((error: unknown) => {
         const wait = rateLimitWaitMs(error)
-        if (wait !== null || scope === "workspace") failures.clear()
-        failures.set(wait === null ? scope : "workspace", {
+        // A token change invalidates every scope, including a failed full read inside merge.
+        const failedScope = wait !== null || current?.token !== tokenGeneration() ? "workspace" : scope
+        if (failedScope === "workspace") failures.clear()
+        failures.set(failedScope, {
           until: elapsed() + Math.max(MIN_CHECK_GAP_MS, wait ?? 0),
           error,
         })
