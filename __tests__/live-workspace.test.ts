@@ -96,6 +96,12 @@ describe("rateLimitWaitMs", () => {
   it("takes Retry-After: 0 as no wait", () => {
     expect(rateLimitWaitMs(limited({ "retry-after": "0" }))).toBe(0)
   })
+  it("uses a 529's explicit Retry-After, otherwise leaves backoff to the SDK", () => {
+    const overload = (headers: unknown) => ({ code: "service_overload", headers })
+    expect(rateLimitWaitMs(overload(new Headers({ "Retry-After": "30" })))).toBe(30_000)
+    expect(rateLimitWaitMs(overload(new Headers()))).toBeNull()
+    expect(rateLimitWaitMs(overload(new Headers({ "Retry-After": "invalid" })))).toBeNull()
+  })
   it("never waits longer than MAX_RATE_LIMIT_WAIT_MS, and ignores forms other than whole seconds", () => {
     expect(rateLimitWaitMs(limited({ "retry-after": "86400" }))).toBe(MAX_RATE_LIMIT_WAIT_MS)
     // "1e308" seconds would be Infinity ms: every Notion request blocked until a restart.

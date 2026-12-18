@@ -2,7 +2,7 @@ import "server-only"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { Client } from "@notionhq/client"
 import { rateLimitDetails, recordDiagnostic, requestCategory, type RecordDiagnostic } from "./diagnostics.local"
-import { isUnauthorized, rateLimitWaitMs } from "./errors"
+import { isUnauthorized, MAX_RATE_LIMIT_WAIT_MS, rateLimitWaitMs } from "./errors"
 import { currentReadSignal } from "./read-signal"
 import { readNotionToken, resetTokenCache } from "./token"
 
@@ -30,14 +30,16 @@ export function createRateLimitPause(clock: () => number = () => performance.now
     remainingMs: () => Math.max(0, until - clock()),
     status: () => status,
     /** Wait as long as Notion asks (rateLimitWaitMs), counted from now. */
-    record(headers: Headers, responseStatus: 429 | 529 = 429) {
+    record(headers: Headers, responseStatus: 429 | 529 = 429, bodyWaitMs?: number): boolean {
       const waitMs =
-        rateLimitWaitMs({ code: responseStatus === 429 ? "rate_limited" : "service_overload", headers }) ?? 0
-      const next = clock() + waitMs
+        rateLimitWaitMs({ code: responseStatus === 429 ? "rate_limited" : "service_overload", headers }) ?? bodyWaitMs
+      if (waitMs === undefined) return false
+      const next = clock() + Math.min(waitMs, MAX_RATE_LIMIT_WAIT_MS)
       if (next >= until) {
         until = next
         status = responseStatus
       }
+      return true
     },
   }
 }
@@ -102,8 +104,15 @@ export function fetchWithDeadline(
       record({ kind: "request", category, retry, failure })
       throw error
     }
-    if (response.status === 429 || response.status === 529) pause.record(response.headers, response.status)
-    record({ kind: "request", category, retry, status: response.status, ...(await rateLimitDetails(response)) })
+    const recordedWait =
+      (response.status === 429 || response.status === 529) && pause.record(response.headers, response.status)
+    const details = await rateLimitDetails(response)
+    // Notion also repeats Retry-After in the error body. If the header is unavailable for a 529,
+    // use that wait when present; otherwise the SDK handles its own backoff.
+    if (response.status === 529 && !recordedWait && details.requestedWaitMs !== undefined) {
+      pause.record(response.headers, 529, details.requestedWaitMs)
+    }
+    record({ kind: "request", category, retry, status: response.status, ...details })
     return response
   }
 }
@@ -156,6 +165,8 @@ export async function readWithNotion<T>(read: (notion: Client) => Promise<T>): P
   } catch (e) {
     if (!isUnauthorized(e)) throw e
     if (current === used) resetNotion()
+    // Every request in the replayed logical read is tagged, including any page that was not
+    // reached before the 401.
     return renewedRead.run(true, async () => read(await getNotion()))
   }
 }

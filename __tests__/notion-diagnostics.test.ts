@@ -86,6 +86,27 @@ describe("outgoing Notion diagnostics", () => {
     send.mockResolvedValueOnce(Response.json({ additional_data: { retry_after: "12" } }, { status: 529 }))
     await fetchNotion(url)
     expect(entries).toEqual([{ kind: "request", category: "page", status: 529, requestedWaitMs: 12000 }])
+    expect(pause.remainingMs()).toBe(12000)
+  })
+
+  it("allows the SDK's retry after a 529 without a reported wait", async () => {
+    send
+      .mockResolvedValueOnce(
+        Response.json({ object: "error", status: 529, code: "service_overload", message: "Busy" }, { status: 529 }),
+      )
+      .mockResolvedValueOnce(Response.json({ object: "page" }))
+    const client = new Client({
+      auth: "private-token",
+      fetch: fetchNotion,
+      retry: { maxRetries: 1, maxRetryDelayMs: 1 },
+    })
+    await client.pages.retrieve({ page_id: fakePage })
+    expect(pause.remainingMs()).toBe(0)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(entries).toEqual([
+      { kind: "request", category: "page", status: 529 },
+      { kind: "request", category: "page", status: 200, retry: "sdk" },
+    ])
   })
 
   it("counts an HTTP failure, a network failure and a cancelled attempt without retaining error text", async () => {

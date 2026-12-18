@@ -2,7 +2,7 @@
 export const isUnauthorized = (e: unknown) =>
   typeof e === "object" && e !== null && (e as { code?: unknown }).code === "unauthorized"
 
-/** How long to wait after a 429 or 529 when Notion sends no usable Retry-After. */
+/** How long to wait after a 429 when Notion sends no usable Retry-After. */
 export const DEFAULT_RATE_LIMIT_WAIT_MS = 60_000
 
 /**
@@ -14,7 +14,8 @@ export const MAX_RATE_LIMIT_WAIT_MS = 5 * 60_000
 /**
  * Notion answered 429 (rate_limited) or 529 (service_overload): how long it asks to wait, in ms. Retry-After counts only as whole
  * seconds ("0" is no wait), capped at MAX_RATE_LIMIT_WAIT_MS; without one, or in another form (a date,
- * a fraction), DEFAULT_RATE_LIMIT_WAIT_MS. null for any other error.
+ * a fraction), DEFAULT_RATE_LIMIT_WAIT_MS for 429. For a 529 without a usable Retry-After, the SDK
+ * applies its normal backoff, so return null (as for errors that do not ask for a pause).
  */
 export function rateLimitWaitMs(e: unknown): number | null {
   if (typeof e !== "object" || e === null) return null
@@ -28,6 +29,8 @@ export function rateLimitWaitMs(e: unknown): number | null {
       : headers && typeof headers === "object"
         ? (headers as Record<string, unknown>)["retry-after"]
         : undefined
-  if (typeof raw !== "string" || !/^\d+$/.test(raw.trim())) return DEFAULT_RATE_LIMIT_WAIT_MS
+  if (typeof raw !== "string" || !/^\d+$/.test(raw.trim())) {
+    return code === "rate_limited" ? DEFAULT_RATE_LIMIT_WAIT_MS : null
+  }
   return Math.min(Number(raw.trim()) * 1000, MAX_RATE_LIMIT_WAIT_MS)
 }
