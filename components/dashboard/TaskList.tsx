@@ -21,6 +21,7 @@ import { EmptyState, SkeletonRows } from "./Skeleton"
 import { Select } from "./Select"
 import { StatusPill } from "./TaskBits"
 import { ListRow, ListTable } from "./ListRow"
+import { ColumnsButton, ListColumnsProvider, useListColumns } from "./ListColumns"
 import styles from "./TaskList.module.css"
 import { useViewOption } from "./ViewOptions"
 
@@ -32,6 +33,7 @@ const FIRST: Record<SortBy, Record<SortDirection, string>> = {
 }
 
 export function TaskList({ projectId }: { projectId: string }) {
+  const columns = useListColumns(projectId)
   const { workspace, status } = useData()
   // Kept per project while the app is open, so they survive a switch to the Graph or Docs tab.
   const [filters, setFilters] = useViewOption<ListFilters>(`list:${projectId}:filters`, NO_FILTERS)
@@ -57,146 +59,153 @@ export function TaskList({ projectId }: { projectId: string }) {
   }
 
   return (
-    <div className="@container/list">
-      <div className="flex flex-wrap items-center gap-2 pb-3" role="toolbar" aria-label="Filters and sorting">
-        <button
-          type="button"
-          className="rounded-md border border-line bg-card px-2.5 py-2 text-sm @3xl/list:hidden"
-          aria-expanded={filtersOpen}
-          onClick={() => setFiltersOpen(!filtersOpen)}
-        >
-          Filters{hasActiveFilters({ ...filters, query: "" }) ? " •" : ""}
-        </button>
-        <div
-          className={`${styles.filters} ${filtersOpen ? "flex" : "hidden"} flex-wrap items-center gap-2 @3xl/list:flex`}
-        >
-          <MultiSelect
-            label="Status"
-            options={STATUSES}
-            selected={filters.statuses}
-            onChange={statuses => setFilters({ ...filters, statuses })}
-          />
-          <MultiSelect
-            label="Release"
-            options={RELEASES}
-            selected={filters.releases}
-            onChange={releases => setFilters({ ...filters, releases })}
-          />
-          <MultiSelect
-            label="Priority"
-            options={PRIORITIES}
-            selected={filters.priorities}
-            onChange={priorities => setFilters({ ...filters, priorities })}
-          />
-          <MultiSelect
-            label="Type"
-            options={TASK_TYPES}
-            selected={filters.types}
-            onChange={types => setFilters({ ...filters, types })}
-          />
-          <MultiSelect
-            label="Tags"
-            options={TAGS}
-            selected={filters.tags}
-            onChange={tags => setFilters({ ...filters, tags })}
-          />
-          <label className="ml-1 flex items-center gap-1.5 text-sm text-neutral-700 dark:text-neutral-300">
-            <input
-              type="checkbox"
-              checked={filters.hideDone}
-              onChange={e => setFilters({ ...filters, hideDone: e.target.checked })}
-              className="size-4 accent-blue-600"
+    <ListColumnsProvider value={columns}>
+      <div className="@container/list">
+        <div className="flex flex-wrap items-center gap-2 pb-3" role="toolbar" aria-label="Filters and sorting">
+          <button
+            type="button"
+            className="rounded-md border border-line bg-card px-2.5 py-2 text-sm @3xl/list:hidden"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen(!filtersOpen)}
+          >
+            Filters{hasActiveFilters({ ...filters, query: "" }) ? " •" : ""}
+          </button>
+          <div
+            className={`${styles.filters} ${filtersOpen ? "flex" : "hidden"} flex-wrap items-center gap-2 @3xl/list:flex`}
+          >
+            <MultiSelect
+              label="Status"
+              options={STATUSES}
+              selected={filters.statuses}
+              onChange={statuses => setFilters({ ...filters, statuses })}
             />
-            Hide done
-          </label>
-          {hasActiveFilters(filters) && (
-            <button type="button" onClick={() => setFilters(NO_FILTERS)} className="text-sm text-link hover:underline">
+            <MultiSelect
+              label="Release"
+              options={RELEASES}
+              selected={filters.releases}
+              onChange={releases => setFilters({ ...filters, releases })}
+            />
+            <MultiSelect
+              label="Priority"
+              options={PRIORITIES}
+              selected={filters.priorities}
+              onChange={priorities => setFilters({ ...filters, priorities })}
+            />
+            <MultiSelect
+              label="Type"
+              options={TASK_TYPES}
+              selected={filters.types}
+              onChange={types => setFilters({ ...filters, types })}
+            />
+            <MultiSelect
+              label="Tags"
+              options={TAGS}
+              selected={filters.tags}
+              onChange={tags => setFilters({ ...filters, tags })}
+            />
+            <label className="ml-1 flex items-center gap-1.5 text-sm text-neutral-700 dark:text-neutral-300">
+              <input
+                type="checkbox"
+                checked={filters.hideDone}
+                onChange={e => setFilters({ ...filters, hideDone: e.target.checked })}
+                className="size-4 accent-blue-600"
+              />
+              Hide done
+            </label>
+            {hasActiveFilters(filters) && (
+              <button
+                type="button"
+                onClick={() => setFilters(NO_FILTERS)}
+                className="text-sm text-link hover:underline"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            <label className="flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
+              Sort by
+              <Select
+                value={sortBy}
+                onChange={e => {
+                  const next = e.target.value as SortBy
+                  setSortBy(next)
+                  setDirection(DEFAULT_DIRECTION[next])
+                }}
+              >
+                <option value="priority">Priority</option>
+                <option value="due">Due date</option>
+                <option value="created">Created at</option>
+              </Select>
+            </label>
+            <ColumnsButton />
+            <DirectionButton sortBy={sortBy} direction={direction} onChange={setDirection} />
+          </div>
+        </div>
+        <SearchBox value={filters.query} onChange={query => setFilters({ ...filters, query })} />
+        {/* Outside the branches below, so screen readers hear the count change while typing in the
+          search box, down to no match at all. */}
+        {status === "ready" && projectTasks.length > 0 && (
+          <p className="sr-only" role="status">
+            {shown === 0 ? "No tasks match" : `${shown} tasks shown`}
+          </p>
+        )}
+
+        {status === "error" ? null : status === "loading" ? (
+          <SkeletonRows />
+        ) : projectTasks.length === 0 ? (
+          <EmptyState title="No tasks in this project yet">
+            Tasks added in Notion show up here when you come back to this window, or press ⌘R.
+          </EmptyState>
+        ) : groups.length === 0 ? (
+          <EmptyState title={searching ? `No tasks match “${filters.query.trim()}”` : "No tasks match these filters"}>
+            <button type="button" onClick={() => setFilters(NO_FILTERS)} className="text-link hover:underline">
               Clear filters
             </button>
-          )}
-        </div>
-        <div className="ml-auto flex items-center gap-1">
-          <label className="flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
-            Sort by
-            <Select
-              value={sortBy}
-              onChange={e => {
-                const next = e.target.value as SortBy
-                setSortBy(next)
-                setDirection(DEFAULT_DIRECTION[next])
-              }}
-            >
-              <option value="priority">Priority</option>
-              <option value="due">Due date</option>
-              <option value="created">Created at</option>
-            </Select>
-          </label>
-          <DirectionButton sortBy={sortBy} direction={direction} onChange={setDirection} />
-        </div>
+          </EmptyState>
+        ) : (
+          <ListTable>
+            {groups.map(g => (
+              <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
+                <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">
+                  <StatusPill status={g.status} />
+                  <span className="text-xs text-muted tabular-nums">{g.rows.length}</span>
+                </h2>
+                <ul>
+                  {g.rows.map(row => {
+                    // While searching, every parent is open (its matching subtasks are what was searched
+                    // for) and has no collapse button, which would do nothing visible there.
+                    const isCollapsed = !searching && collapsed.has(row.task.id)
+                    const hasChildren = row.children.length > 0
+                    return (
+                      <li key={row.task.id}>
+                        <ListRow
+                          task={row.task}
+                          dimmed={!row.matches}
+                          expanded={hasChildren && !searching ? !isCollapsed : undefined}
+                          subtaskCount={row.children.length}
+                          onToggle={() => toggle(row.task.id)}
+                          byId={byId}
+                        />
+                        {hasChildren && !isCollapsed && (
+                          <ul aria-label={`Subtasks of ${row.task.name}`}>
+                            {row.children.map(c => (
+                              <li key={c.id}>
+                                <ListRow task={c} byId={byId} nested />
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            ))}
+          </ListTable>
+        )}
       </div>
-      <SearchBox value={filters.query} onChange={query => setFilters({ ...filters, query })} />
-      {/* Outside the branches below, so screen readers hear the count change while typing in the
-          search box, down to no match at all. */}
-      {status === "ready" && projectTasks.length > 0 && (
-        <p className="sr-only" role="status">
-          {shown === 0 ? "No tasks match" : `${shown} tasks shown`}
-        </p>
-      )}
-
-      {status === "error" ? null : status === "loading" ? (
-        <SkeletonRows />
-      ) : projectTasks.length === 0 ? (
-        <EmptyState title="No tasks in this project yet">
-          Tasks added in Notion show up here when you come back to this window, or press ⌘R.
-        </EmptyState>
-      ) : groups.length === 0 ? (
-        <EmptyState title={searching ? `No tasks match “${filters.query.trim()}”` : "No tasks match these filters"}>
-          <button type="button" onClick={() => setFilters(NO_FILTERS)} className="text-link hover:underline">
-            Clear filters
-          </button>
-        </EmptyState>
-      ) : (
-        <ListTable>
-          {groups.map(g => (
-            <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
-              <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">
-                <StatusPill status={g.status} />
-                <span className="text-xs text-muted tabular-nums">{g.rows.length}</span>
-              </h2>
-              <ul>
-                {g.rows.map(row => {
-                  // While searching, every parent is open (its matching subtasks are what was searched
-                  // for) and has no collapse button, which would do nothing visible there.
-                  const isCollapsed = !searching && collapsed.has(row.task.id)
-                  const hasChildren = row.children.length > 0
-                  return (
-                    <li key={row.task.id}>
-                      <ListRow
-                        task={row.task}
-                        dimmed={!row.matches}
-                        expanded={hasChildren && !searching ? !isCollapsed : undefined}
-                        subtaskCount={row.children.length}
-                        onToggle={() => toggle(row.task.id)}
-                        byId={byId}
-                      />
-                      {hasChildren && !isCollapsed && (
-                        <ul aria-label={`Subtasks of ${row.task.name}`}>
-                          {row.children.map(c => (
-                            <li key={c.id}>
-                              <ListRow task={c} byId={byId} nested />
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          ))}
-        </ListTable>
-      )}
-    </div>
+    </ListColumnsProvider>
   )
 }
 

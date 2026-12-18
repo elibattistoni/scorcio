@@ -1,8 +1,6 @@
 /* One width for each field in both header and rows, including empty cells and the copy action. */
 .header,
 .scroll {
-  --columns: 3rem 6.5rem 4.75rem repeat(4, 4.75rem) 3.5rem 2.75rem;
-
   font-size: 0.75rem;
   line-height: 1rem;
 }
@@ -110,11 +108,6 @@
   padding: 0;
   justify-content: center;
 }
-.fields > :nth-last-child(2) {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
 @media (pointer: coarse) {
   .row,
   .fields button {
@@ -126,27 +119,19 @@
     place-items: center;
   }
 }
-/* Keep the icon and its accessible label. The name gets the space saved. */
-@container list (width >= 44rem) {
-  .priority,
-  .type {
-    display: none;
-  }
+/* Compact mode follows the total configured width, including sidebar changes. */
+.table[data-compact="false"] :is(.priority, .type) {
+  display: none;
 }
-@container list (44rem <= width < 50rem) {
-  .header,
-  .scroll {
-    --columns: 2.5rem 5.75rem 3.75rem repeat(4, 4rem) 3.25rem 2rem;
-  }
-  .fields > * {
-    padding-inline: 0.125rem;
-  }
-  .fields > :nth-child(3) {
-    padding-right: 0.4rem;
-  }
-  .fields {
-    font-size: 0.6875rem;
-  }
+.fields > div > button {
+  text-align: left;
+  min-height: 2rem;
+}
+.fields > div > button:hover {
+  background: var(--hover);
+}
+.fields > div > a {
+  overflow-wrap: anywhere;
 }
 /* Reuse the blocker labels, including incomplete counts, without dashboard icon padding. */
 .dependencies {
@@ -161,72 +146,41 @@
 .dependencies svg {
   display: none;
 }
-/* Once a pinned field block would obscure names, pin the name instead and pan the fields. */
-@container list (width < 44rem) {
-  .header,
-  .scroll {
-    --field: 7.5rem;
-    --name-width: calc(100cqi - var(--field));
-    --columns: repeat(7, var(--field)) calc(var(--field) - 2.75rem) 2.75rem;
-  }
-  /* Lead with a useful date, even for ordinary tasks with no type badge. */
-  .fields > :nth-child(4) {
-    order: -1;
-  }
-  /* WebKit otherwise includes the unwrapped name in the max-content width. */
-  .track {
-    width: calc(var(--name-width) + 8 * var(--field));
-  }
-  .scroll {
-    scroll-snap-type: x mandatory;
-  }
-  /* Only fields need clearance. Padding the scroll area also shifts the pinned link
-     on focus, losing the user's place when the task closes in Chromium. */
-  .row .fields > * {
-    scroll-margin-left: var(--name-width);
-    scroll-snap-align: start;
-  }
-  .fields > :nth-last-child(2) {
-    padding-inline: 0.25rem;
-  }
-  .identity,
-  .identity a {
-    flex: 1;
-  }
-  .task {
-    flex: 0 0 var(--name-width);
-    min-width: 0;
-    position: sticky;
-    left: 0;
-    z-index: 1;
-    box-shadow: 1px 0 var(--line);
-  }
-  .identity {
-    position: static;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    min-width: 0;
-    padding-inline: 0.25rem 0.5rem;
-  }
-  .fields {
-    position: static;
-    box-shadow: none;
-  }
-  .fields > * {
-    padding-inline: 0.5rem;
-  }
+/* Pin the name whenever the fields would leave less than 144px for it. */
+.table[data-compact="true"] .track {
+  width: calc(var(--name-width) + var(--fields-width));
 }
-@container list (27rem <= width < 35rem) {
-  .header,
-  .scroll {
-    --name-width: calc(100cqi - 2 * var(--field));
-  }
+.table[data-compact="true"] .scroll {
+  scroll-snap-type: x proximity;
 }
-@container list (35rem <= width < 44rem) {
-  .header,
-  .scroll {
-    --name-width: calc(100cqi - 3 * var(--field));
-  }
+.table[data-compact="true"] .row .fields > * {
+  scroll-margin-left: var(--name-width);
+  scroll-snap-align: start;
+}
+.table[data-compact="true"] :is(.identity, .identity a) {
+  flex: 1;
+}
+.table[data-compact="true"] .task {
+  flex: 0 0 var(--name-width);
+  min-width: 0;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  box-shadow: 1px 0 var(--line);
+}
+.table[data-compact="true"] .identity {
+  position: static;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  padding-inline: 0.25rem 0.5rem;
+}
+.table[data-compact="true"] .fields {
+  position: static;
+  box-shadow: none;
+}
+.table[data-compact="true"] .fields > * {
+  padding-inline: 0.5rem;
 }
 @container list (width < 48rem) {
   .filters {

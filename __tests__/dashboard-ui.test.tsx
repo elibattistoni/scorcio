@@ -61,6 +61,33 @@ afterEach(() => {
 })
 
 describe("TaskList", () => {
+  it("persists column visibility, order and keyboard widths across project switches and resets", async () => {
+    const view = renderWithData(<TaskList projectId="garden" />)
+    await screen.findByTestId("list-header")
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Branch" }))
+    fireEvent.click(screen.getByRole("button", { name: "Move Branch earlier" }))
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize Due" }), { key: "ArrowRight" })
+    expect(screen.getByRole("separator", { name: "Resize Due" })).toHaveAttribute("aria-valuenow", "92")
+    fireEvent.click(screen.getByRole("button", { name: "Save as global defaults" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Branch" }))
+    view.unmount()
+    const other = renderWithData(<TaskList projectId="homelab" />)
+    expect(within(await screen.findByTestId("list-header")).getByText("Branch")).toBeInTheDocument()
+    other.unmount()
+    renderWithData(<TaskList projectId="garden" />)
+    expect(within(await screen.findByTestId("list-header")).queryByText("Branch")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    fireEvent.click(screen.getByRole("button", { name: "Use global settings" }))
+    expect(within(screen.getByTestId("list-header")).getByText("Branch")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Reset Due width" }))
+    expect(screen.getByRole("separator", { name: "Resize Due" })).toHaveAttribute("aria-valuenow", "76")
+    fireEvent.click(screen.getByRole("button", { name: "Reset all columns" }))
+    expect(within(screen.getByTestId("list-header")).queryByText("Branch")).not.toBeInTheDocument()
+    fireEvent.keyDown(screen.getByRole("region", { name: "List columns" }), { key: "Escape" })
+    expect(screen.getByRole("button", { name: "Columns" })).toHaveFocus()
+  })
+
   it("groups by status and nests collapsible subtasks under their parent", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const inProgress = await screen.findByRole("region", { name: /in progress/ })
