@@ -96,6 +96,14 @@ describe("ids", () => {
 })
 
 describe("mapTask", () => {
+  it("maps zero and fractional estimates without accepting invalid numbers", () => {
+    for (const value of [0, 2.5, null, -1, Infinity]) {
+      const page = taskPage()
+      page.properties["Estimate (h)"] = { type: "number", number: value }
+      expect(mapTask(page).estimateHours).toBe(value !== null && Number.isFinite(value) && value >= 0 ? value : null)
+    }
+  })
+
   it("uses the first related project for the open task even when it also belongs to another", () => {
     expect(mapTask(taskPage({ Project: rel(2, 3) })).projectId).toBe(compactId(ID(2)))
   })
@@ -140,6 +148,7 @@ describe("mapTask", () => {
       branch: "feat/tomatoes",
       prLink: "https://github.com/example/garden/pull/1",
       checklistProgress: null,
+      estimateHours: null,
       timeSpentMin: 130,
       timeSpentPartial: false,
       created: toLocalISO(new Date("2026-11-20T08:30:00.000Z")),
