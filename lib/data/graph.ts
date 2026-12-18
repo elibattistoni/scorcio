@@ -14,7 +14,7 @@
 //   own open blockers, and a task waiting on an open milestone goes in column 1 at least, so "Ready
 //   now" only holds tasks that wait on nothing open (a partial Blocked by list still shows Blocked?).
 
-import { isOpen, openBlockers } from "./tasks"
+import { compareTaskTitles, isOpen, openBlockers } from "./tasks"
 import { PRIORITIES, RELEASES, type Task } from "./types"
 
 /** Lane keys that aren't a milestone's id. */
@@ -98,14 +98,13 @@ const STATUS_RANK: Record<string, number> = { "in progress": 0, todo: 1 }
 const PRIORITY_RANK = (t: Task) =>
   t.priority === null ? PRIORITIES.indexOf("normal") + 0.5 : PRIORITIES.indexOf(t.priority)
 const RELEASE_RANK = (t: Task) => (t.release === null ? RELEASES.length : RELEASES.indexOf(t.release))
-const byName = (a: Task, b: Task) => a.name.localeCompare(b.name)
 
 /** Within a cell: in progress first, then by priority (urgent first), then by name. */
 function cardOrder(a: GraphCard, b: GraphCard): number {
   return (
     (STATUS_RANK[a.task.status] ?? 2) - (STATUS_RANK[b.task.status] ?? 2) ||
     PRIORITY_RANK(a.task) - PRIORITY_RANK(b.task) ||
-    byName(a.task, b.task)
+    compareTaskTitles(a.task, b.task)
   )
 }
 
@@ -138,7 +137,7 @@ export function buildProjectGraph(
   function releaseMilestone(task: Task): Task | null {
     if (task.release === null) return null
     const matches = milestones.filter(m => m.release === task.release)
-    matches.sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || byName(a, b))
+    matches.sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || compareTaskTitles(a, b))
     return matches[0] ?? null
   }
 
@@ -219,7 +218,7 @@ export function buildProjectGraph(
   for (const g of groups) {
     if (isLoop(g)) {
       g.forEach(id => loopIds.add(id))
-      loops.push(g.map(id => byId.get(id)!).sort(byName))
+      loops.push(g.map(id => byId.get(id)!).sort(compareTaskTitles))
     }
   }
 
@@ -243,7 +242,7 @@ export function buildProjectGraph(
   const milestoneLanes = laneKeys
     .filter(k => k !== NO_MILESTONE && k !== OTHER_PROJECTS)
     .map(k => byId.get(k)!)
-    .sort((a, b) => RELEASE_RANK(a) - RELEASE_RANK(b) || byName(a, b))
+    .sort((a, b) => RELEASE_RANK(a) - RELEASE_RANK(b) || compareTaskTitles(a, b))
     .map(m => m.id)
   const orderedKeys = [...milestoneLanes, ...[NO_MILESTONE, OTHER_PROJECTS].filter(k => laneKeys.includes(k))]
   const laneIndex = new Map(orderedKeys.map((k, i) => [k, i]))

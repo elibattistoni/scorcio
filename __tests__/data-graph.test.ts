@@ -271,6 +271,25 @@ describe("buildProjectGraph: columns", () => {
 })
 
 describe("buildProjectGraph: rows and order", () => {
+  it("uses numeric task IDs after status and priority in the same graph cell", () => {
+    const { graph } = place([
+      task({ id: "hundred", name: "SC-100 · Later" }),
+      task({ id: "unnumbered", name: "Alpha" }),
+      task({ id: "legacy", name: "55 · Legacy" }),
+      task({ id: "fifty-seven", name: "SC-57 · Example" }),
+      task({ id: "urgent", name: "SC-200 · Urgent", priority: "urgent" }),
+      task({ id: "active", name: "SC-300 · Active", status: "in progress" }),
+    ])
+    expect(graph.cards.map(c => c.task.id)).toEqual([
+      "active",
+      "urgent",
+      "legacy",
+      "fifty-seven",
+      "hundred",
+      "unnumbered",
+    ])
+  })
+
   it("stacks a cell in progress first, then by priority, then by name, and lists cards column by column", () => {
     const { graph, at } = place([
       task({ id: "z", name: "Zeta", priority: "urgent" }),
