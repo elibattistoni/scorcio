@@ -653,6 +653,29 @@ describe("pacing data-source queries (Notion: about 3 per second per connection)
 describe("readWorkspace", () => {
   const empty = { results: [], has_more: false, next_cursor: null }
 
+  it.each([
+    ["tasks", TASKS_DS],
+    ["docs", DOCUMENTS_DS],
+  ] as const)("checks project %s in one query with both the project and time filters", async (kind, dataSource) => {
+    const query = jest.fn().mockResolvedValue(empty)
+    mockedRead.mockImplementation(read => read({ dataSources: { query } } as never))
+    const since = "2026-11-29T19:29:00.000Z"
+    const id = compactId(ID(2))
+    await readWorkspace(since, `${kind}:${id}`)
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(query).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data_source_id: dataSource,
+        filter: {
+          and: [
+            { property: "Project", relation: { contains: id } },
+            { timestamp: "last_edited_time", last_edited_time: { on_or_after: since } },
+          ],
+        },
+      }),
+    )
+  })
+
   it("reads every row of the three data sources", async () => {
     const query = jest.fn().mockResolvedValue(empty)
     mockedRead.mockImplementation(read => read({ dataSources: { query } } as never))

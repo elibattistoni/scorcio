@@ -2,7 +2,7 @@
 // The token and the Notion SDK stay on the server (lib/notion/). Only the local build imports this
 // module (app/layout.local.tsx), so the demo export never contains it.
 
-import { DataSourceError, type DataSource } from "./source"
+import { DataSourceError, type DataSource, type WorkspaceResult } from "./source"
 import type { DocContent, TaskComments, TaskContent, TaskTimeLog, Workspace } from "./types"
 
 /** Body of an API error response. */
@@ -69,7 +69,18 @@ async function getJson<T>(url: string, valid: (body: unknown) => body is T, sign
 export function createNotionSource(): DataSource {
   return {
     kind: "notion",
-    loadWorkspace: signal => getJson("/api/workspace", isWorkspace, signal),
+    loadWorkspace: (signal, scope = "workspace") => {
+      const [kind, project] = scope.split(":")
+      const query = scope === "workspace" ? "" : `?scope=${kind}&project=${encodeURIComponent(project)}`
+      return getJson(
+        "/api/workspace" + query,
+        (v): v is WorkspaceResult => {
+          if (!isWorkspace(v) || !("check" in v) || !isObject(v.check)) return false
+          return Number.isFinite(v.check.at) && (v.check.scope === scope || v.check.scope === "workspace")
+        },
+        signal,
+      )
+    },
     loadTaskContent: (taskId, signal) =>
       getJson(`/api/tasks/${encodeURIComponent(taskId)}/content`, isTaskContent, signal),
     loadTaskComments: (taskId, signal) =>

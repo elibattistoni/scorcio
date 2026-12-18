@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import type { Task, Workspace } from "@/lib/data/types"
+import type { CheckScope } from "@/lib/data/source"
 import { DEFAULT_RATE_LIMIT_WAIT_MS, MAX_RATE_LIMIT_WAIT_MS, rateLimitWaitMs } from "@/lib/notion/errors"
 import {
   createLiveWorkspace,
@@ -49,7 +50,7 @@ function setup() {
   let wall = T0
   let mono = 1_000
   let token = 0
-  const read = jest.fn<Promise<Workspace>, [string?]>()
+  const read = jest.fn<Promise<Workspace>, [string?, CheckScope?]>()
   const live = createLiveWorkspace({ read, now: () => wall, elapsed: () => mono, tokenGeneration: () => token })
   return {
     live,
@@ -111,6 +112,86 @@ describe("rateLimitWaitMs", () => {
 })
 
 describe("live workspace", () => {
+  it("shares matching checks, serializes two projects and keeps independent change windows", async () => {
+    const { live, read, advance } = setup()
+    read.mockResolvedValue(ws([]))
+    expect((await live.load("tasks:a")).check).toEqual({ scope: "workspace", at: T0 })
+    advance(90_000)
+    let finish!: (w: Workspace) => void
+    read
+      .mockReturnValueOnce(new Promise(resolve => (finish = resolve)))
+      .mockResolvedValueOnce(ws([task("b1", { projectId: "b" })]))
+    const a = live.load("tasks:a")
+    expect(live.load("tasks:a")).toBe(a)
+    const b = live.load("tasks:b")
+    expect(read).toHaveBeenCalledTimes(2)
+    finish(ws([task("a1", { projectId: "a" })]))
+    expect((await b).tasks.map(t => t.id)).toEqual(["a1", "b1"])
+    expect(read).toHaveBeenLastCalledWith(sinceOf(T0), "tasks:b")
+    const cached = await live.load("tasks:a")
+    expect(cached.check).toEqual({ scope: "tasks:a", at: T0 + 90_000 })
+    expect(cached.tasks).toHaveLength(2)
+    expect(read).toHaveBeenCalledTimes(3)
+
+    advance(65_000)
+    await live.load("tasks:a")
+    expect(read).toHaveBeenLastCalledWith(sinceOf(T0 + 90_000), "tasks:a")
+    await live.load("docs:a")
+    expect(read).toHaveBeenLastCalledWith(sinceOf(T0), "docs:a")
+    await live.load()
+    expect(read).toHaveBeenLastCalledWith(sinceOf(T0))
+    expect((await live.load("tasks:b")).check).toEqual({ scope: "workspace", at: T0 + 155_000 })
+    expect(read).toHaveBeenCalledTimes(6)
+  })
+
+  it("moves by ID, then reconciles deletions, time and dependencies on the next full read", async () => {
+    const { live, read, advance } = setup()
+    const moved = task("1", { projectId: "b" })
+    const updated = { ...moved, timeSpentMin: 35, blockedBy: ["3"] }
+    read
+      .mockResolvedValueOnce(ws([task("1", { projectId: "a" }), task("2")]))
+      .mockResolvedValueOnce(ws([moved]))
+      .mockResolvedValueOnce(ws([updated, task("3", { projectId: "a" })]))
+    await live.load()
+    advance(60_000)
+    expect((await live.load("tasks:b")).tasks).toEqual([moved, task("2")])
+    advance(FULL_READ_MS - 60_000)
+    const next = await live.load("docs:a")
+    expect(next.check?.scope).toBe("workspace")
+    expect(next.tasks).toEqual([updated, task("3", { projectId: "a" })])
+    expect(read).toHaveBeenLastCalledWith()
+  })
+
+  it("shares failures by scope until a workspace success covers them", async () => {
+    const { live, read, advance } = setup()
+    read.mockResolvedValue(ws([]))
+    await live.load()
+    advance(30_000)
+    read.mockRejectedValueOnce(new Error("a")).mockRejectedValueOnce(new Error("b"))
+    await expect(live.load("tasks:a")).rejects.toThrow("a")
+    await expect(live.load("tasks:b")).rejects.toThrow("b")
+    await expect(live.load("tasks:a")).rejects.toThrow("a")
+    const all = await live.load()
+    expect(await live.load("tasks:a")).toBe(all)
+    expect(read).toHaveBeenCalledTimes(4)
+  })
+
+  it("keeps the previous cursor after failure and honors a rate limit across projects", async () => {
+    const { live, read, advance } = setup()
+    const limited = { code: "rate_limited", headers: { "retry-after": "45" } }
+    read.mockResolvedValue(ws([]))
+    await live.load()
+    advance(90_000)
+    read.mockRejectedValueOnce(limited)
+    await expect(live.load("tasks:a")).rejects.toBe(limited)
+    advance(30_000)
+    await expect(live.load("docs:b")).rejects.toBe(limited)
+    advance(15_000)
+    await live.load("tasks:a")
+    expect(read).toHaveBeenLastCalledWith(sinceOf(T0), "tasks:a")
+    expect(read).toHaveBeenCalledTimes(3)
+  })
+
   it("reads everything first, then only the rows changed since the previous check", async () => {
     const { live, read, advance } = setup()
     read.mockResolvedValueOnce(ws([task("a"), task("b")]))

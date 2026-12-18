@@ -1,5 +1,7 @@
 /** @jest-environment node */
 import { GET as getHealth } from "@/app/api/health/route.local"
+import { GET as getWorkspace } from "@/app/api/workspace/route.local"
+import { loadWorkspace } from "@/lib/notion/live-workspace"
 import { GET as getComments } from "@/app/api/tasks/[taskId]/comments/route.local"
 import { GET as getContent } from "@/app/api/tasks/[taskId]/content/route.local"
 import { GET as getDocContent } from "@/app/api/docs/[docId]/content/route.local"
@@ -17,6 +19,32 @@ const mockComments = jest.mocked(loadTaskComments)
 const mockDoc = jest.mocked(loadDocContent)
 jest.mock("@/lib/notion/time-log", () => ({ loadTaskTimeLog: jest.fn() }))
 const mockTimeLog = jest.mocked(loadTaskTimeLog)
+
+jest.mock("@/lib/notion/live-workspace", () => ({ loadWorkspace: jest.fn() }))
+describe("GET /api/workspace", () => {
+  const call = (query: string) => getWorkspace(new Request("http://127.0.0.1:4310/api/workspace" + query))
+  const id = "00000000000040008000000000000001"
+  beforeEach(() => jest.mocked(loadWorkspace).mockReset())
+
+  it.each(["?scope=tasks", "?project=x", "?scope=docs&project=bad", `?scope=other&project=${id}`])(
+    "rejects invalid scope %s before asking Notion",
+    async query => {
+      expect((await call(query)).status).toBe(400)
+      expect(loadWorkspace).not.toHaveBeenCalled()
+    },
+  )
+
+  it("passes the scope on and returns the actual check from the server", async () => {
+    const result = { projects: [], tasks: [], docs: [], check: { scope: "workspace" as const, at: 123 } }
+    jest.mocked(loadWorkspace).mockResolvedValue(result)
+    const response = await call(`?scope=docs&project=${id}`)
+    expect(loadWorkspace).toHaveBeenCalledWith(`docs:${id}`)
+    expect(await response.json()).toEqual(result)
+    expect(response.headers.get("cache-control")).toBe("no-store")
+    await call("")
+    expect(loadWorkspace).toHaveBeenLastCalledWith()
+  })
+})
 
 const call = (taskId: string) =>
   getContent(new Request("http://127.0.0.1:4310/"), { params: Promise.resolve({ taskId }) })
