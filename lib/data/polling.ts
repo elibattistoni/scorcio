@@ -1,6 +1,6 @@
 // Live updates, browser side: when to check the data source again. The server keeps the Notion side
 // cheap (lib/notion/live-workspace.ts); this decides when a tab asks. There is no timer: a tab checks
-// when it loads, when its window gets focus or the tab comes back, and on ⌘R (which reloads the page),
+// when it loads, switches to a stale view, gets focus or comes back, and on ⌘R (which reloads the page),
 // so a window left in the background or idle sends nothing (decided on 9 Dec 2026, README "Live updates").
 
 /**
@@ -25,6 +25,8 @@ export interface CheckOptions {
    * which come with its first load). The start then counts as a check for the gap.
    */
   immediate?: boolean
+  /** Switching views: apply the same visibility and gap rules as a focus event. */
+  resumeFrom?: number
 }
 
 /**
@@ -36,10 +38,10 @@ export interface CheckOptions {
  */
 export function checkOnWake(
   check: (signal: AbortSignal) => Promise<unknown>,
-  { gapMs = CHECK_GAP_MS, now = Date.now, immediate = true }: CheckOptions = {},
+  { gapMs = CHECK_GAP_MS, now = Date.now, immediate = true, resumeFrom }: CheckOptions = {},
 ): () => void {
   let controller: AbortController | undefined
-  let lastStart = immediate ? -Infinity : now()
+  let lastStart = resumeFrom ?? (immediate ? -Infinity : now())
   let running = false
   let stopped = false
 
@@ -65,7 +67,8 @@ export function checkOnWake(
   }
 
   // The first load runs even in a background tab: the page needs its data.
-  if (immediate) void run()
+  if (resumeFrom !== undefined) wake()
+  else if (immediate) void run()
   window.addEventListener("focus", wake)
   document.addEventListener("visibilitychange", wake)
   return () => {

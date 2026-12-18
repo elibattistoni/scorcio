@@ -9,6 +9,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -16,7 +17,7 @@ import {
 } from "react"
 import { useDataSource } from "@/components/sources/SourceContext"
 import { checkOnWake, LAST_EDITED_SLACK_MS } from "@/lib/data/polling"
-import { errorMessage, type SourceKind } from "@/lib/data/source"
+import { errorMessage, type CheckScope, type SourceKind } from "@/lib/data/source"
 import { currentDay, subscribeToDayChanges } from "@/lib/data/today"
 import type { DocContent, TaskComments, TaskContent, TaskTimeLog, Workspace } from "@/lib/data/types"
 
@@ -34,6 +35,8 @@ export interface DataState {
   today: string | null
   /** ms since epoch of the last successful check: the data is as of then. */
   lastSync: number | null
+  checkScope: CheckScope
+  setView: (view: View) => void
   /**
    * Successful checks so far (0: none yet). Effects that follow the checks depend on this, not on
    * lastSync: two checks can't share a number, whatever the clock does.
@@ -59,13 +62,23 @@ export function useToday(): string | null {
   return useSyncExternalStore(subscribeToDayChanges, currentDay, () => null)
 }
 
+interface View {
+  scope: CheckScope
+  path: string
+}
+
+interface Check {
+  at: number
+  startedAt: number
+  error: string | null
+}
+
 interface Loaded {
   status: LoadStatus
   workspace: Workspace
   error: string | null
-  lastSync: number | null
+  history: Map<CheckScope, Check>
   checks: number
-  refreshError: string | null
 }
 
 const MarkHydratedCtx = createContext<(() => void) | null>(null)
@@ -96,10 +109,15 @@ export function DataProvider({
     status: "loading",
     workspace: EMPTY_WORKSPACE,
     error: null,
-    lastSync: null,
+    history: new Map(),
     checks: 0,
-    refreshError: null,
   })
+  const [view, setView] = useState<View>({ scope: "workspace", path: "/" })
+  const scope = view.scope
+  const checkScope = loaded.history.has(scope) ? scope : "workspace"
+  const current = loaded.history.get(checkScope)
+  // Read only when entering a view. Completing a check must never restart the listener.
+  const resumeFrom = useEffectEvent(() => current?.startedAt)
   const [attempt, setAttempt] = useState(0)
   /** The last workspace received, serialized: a check that brings nothing new keeps the same object. */
   const lastJson = useRef<string | null>(null)
@@ -107,43 +125,54 @@ export function DataProvider({
   // Runs only in the browser, after hydration: the demo builds its data here, Notion is fetched here.
   // A failed first load shows the error with Try again; a failed later check keeps the data on screen
   // and says it is older. Either is tried again when the window next gets focus (checkOnWake).
-  useEffect(
-    () =>
-      !hydrated
-        ? undefined
-        : checkOnWake(async signal => {
-            try {
-              const workspace = await source.loadWorkspace(signal)
-              // Stopped meanwhile (another source, Try again, unmount): a source that ignores the signal
-              // must not replace what the newer polling shows.
-              if (signal.aborted) return
-              const json = JSON.stringify(workspace)
-              const same = json === lastJson.current
-              lastJson.current = json
-              setLoaded(l => ({
-                status: "ready",
-                // Unchanged data keeps its identity, so nothing that depends on it is worked out again.
-                workspace: same && l.lastSync !== null ? l.workspace : workspace,
-                error: null,
-                lastSync: Date.now(),
-                checks: l.checks + 1,
-                refreshError: null,
-              }))
-            } catch (e) {
-              if (!signal.aborted) {
-                const message = errorMessage(e)
-                setLoaded(l =>
-                  l.lastSync === null ? { ...l, status: "error", error: message } : { ...l, refreshError: message },
-                )
-              }
-              throw e
+  useEffect(() => {
+    if (!hydrated) return
+    return checkOnWake(
+      async signal => {
+        const startedAt = Date.now()
+        try {
+          const { check, projects, tasks, docs } = await source.loadWorkspace(signal, scope)
+          const workspace = { projects, tasks, docs }
+          // Stopped meanwhile (another source, Try again, unmount): a source that ignores the signal
+          // must not replace what the newer polling shows.
+          if (signal.aborted) return
+          const json = JSON.stringify(workspace)
+          const same = json === lastJson.current
+          lastJson.current = json
+          const covered = check?.scope ?? scope
+          setLoaded(l => {
+            const history = covered === "workspace" ? new Map<CheckScope, Check>() : new Map(l.history)
+            history.set(covered, { at: check?.at ?? startedAt, startedAt, error: null })
+            return {
+              status: "ready",
+              // Unchanged data keeps its identity, so nothing that depends on it is worked out again.
+              workspace: same ? l.workspace : workspace,
+              error: null,
+              history,
+              checks: l.checks + 1,
             }
-          }),
-    [source, attempt, hydrated],
-  )
+          })
+        } catch (e) {
+          if (!signal.aborted) {
+            const message = errorMessage(e)
+            setLoaded(l => {
+              const previous = l.history.get(scope) ?? l.history.get("workspace")
+              if (!previous) return { ...l, status: "error", error: message }
+              const history = new Map(l.history)
+              history.set(scope, { at: previous.at, startedAt, error: message })
+              return { ...l, history }
+            })
+          }
+          throw e
+        }
+      },
+      { resumeFrom: resumeFrom() },
+    )
+  }, [source, attempt, hydrated, scope, view.path])
 
   const reload = useCallback(() => {
-    setLoaded(l => ({ ...l, status: "loading", error: null }))
+    setView({ scope: "workspace", path: "/" })
+    setLoaded(l => ({ ...l, status: "loading", error: null, history: new Map() }))
     setAttempt(a => a + 1)
   }, [])
 
@@ -154,13 +183,15 @@ export function DataProvider({
       error: loaded.error,
       workspace: loaded.workspace,
       today,
-      lastSync: loaded.lastSync,
+      lastSync: current?.at ?? null,
+      checkScope,
+      setView,
       checks: loaded.checks,
-      refreshError: loaded.refreshError,
+      refreshError: current?.error ?? null,
       retries: attempt,
       reload,
     }),
-    [source.kind, loaded, today, attempt, reload],
+    [source.kind, loaded, today, attempt, reload, current, checkScope],
   )
 
   return (
