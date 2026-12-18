@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { isAbsolute, join } from "node:path"
 
 const kinds = ["request", "paused", "cancelled", "cache-hit", "shared", "cooldown"] as const
 const categories = ["query", "page", "property", "blocks", "comments", "other", "workspace", "doc-body"] as const
@@ -104,13 +104,21 @@ function entryOf(value: unknown): Entry | undefined {
 }
 
 export const MAX_LOG_BYTES = 512 * 1024
-const directory = join(homedir(), "Library", "Logs", "scorcio", "notion-diagnostics")
+
+// Next sets PORT to the listening port before loading the request handlers. Keep the desktop
+// history at its original path and isolate any server on an alternate port.
+export function diagnosticsDirectory(port: string | undefined, override: string | undefined) {
+  const dir = join(homedir(), "Library", "Logs", "scorcio", "notion-diagnostics")
+  if (override) return override
+  return port && /^\d{1,5}$/.test(port) && port !== "4310" ? `${dir}-${port}` : dir
+}
 
 /** Two private JSON-lines files, rotated by size. This directory is separate from server.log. */
 export function createDiagnosticsStore(dir: string, maxBytes = MAX_LOG_BYTES, now = Date.now) {
   const current = join(dir, "current.jsonl")
   const previous = join(dir, "previous.jsonl")
   function ensureDirectory() {
+    if (!isAbsolute(dir)) throw new Error("Diagnostics directory must be absolute")
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     const info = lstatSync(dir)
     if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0) {
@@ -213,7 +221,7 @@ export function createDiagnosticsStore(dir: string, maxBytes = MAX_LOG_BYTES, no
   }
 }
 
-const store = createDiagnosticsStore(directory)
+const store = createDiagnosticsStore(diagnosticsDirectory(process.env.PORT, process.env.SCORCIO_DIAGNOSTICS_DIR))
 let warned = false
 export const recordDiagnostic: RecordDiagnostic = event => {
   if (process.env.NODE_ENV === "test") return

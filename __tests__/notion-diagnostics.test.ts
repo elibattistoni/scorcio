@@ -1,10 +1,10 @@
 /** @jest-environment node */
 import { Client } from "@notionhq/client"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { createRateLimitPause, fetchWithDeadline } from "@/lib/notion/client"
-import { createDiagnosticsStore, type DiagnosticEvent } from "@/lib/notion/diagnostics.local"
+import { createDiagnosticsStore, diagnosticsDirectory, type DiagnosticEvent } from "@/lib/notion/diagnostics.local"
 import { createLiveWorkspace } from "@/lib/notion/live-workspace"
 
 const fakePage = "11111111-2222-3333-4444-555555555555"
@@ -109,6 +109,23 @@ describe("local diagnostics storage", () => {
   let dir: string
   beforeEach(() => (dir = mkdtempSync(join(tmpdir(), "scorcio-diagnostics-"))))
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it("keeps the normal desktop path and isolates each alternate port and temporary store", () => {
+    const desktop = join(homedir(), "Library", "Logs", "scorcio", "notion-diagnostics")
+    expect(diagnosticsDirectory("4310", undefined)).toBe(desktop)
+    expect(diagnosticsDirectory(undefined, undefined)).toBe(desktop)
+    expect(diagnosticsDirectory("4313", undefined)).toBe(desktop + "-4313")
+    expect(diagnosticsDirectory("4314", undefined)).toBe(desktop + "-4314")
+    expect(diagnosticsDirectory("4310", dir)).toBe(dir)
+    const first = createDiagnosticsStore(diagnosticsDirectory("4310", join(dir, "first")), 256)
+    const second = createDiagnosticsStore(diagnosticsDirectory("4313", join(dir, "second")), 256)
+    first.append({ kind: "request", category: "page", status: 200 })
+    for (let i = 0; i < 50; i++) second.append({ kind: "request", category: "query", status: 200 })
+    expect(first.read().byCategory).toEqual({ page: 1 })
+    expect(second.read().byCategory.query).toBeGreaterThan(0)
+    expect(second.read().byCategory.page).toBeUndefined()
+    expect(first.read().counts.request).toBe(1)
+  })
 
   it("counts a known sequence, filters by time, survives a new store and strips unexpected fields", () => {
     let time = 10
