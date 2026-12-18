@@ -94,6 +94,14 @@ describe("TaskList", () => {
     expect(row.getByRole("button", { name: /^Overdue / })).toHaveTextContent(/^Overdue \d{1,2} [A-Z][a-z]{2}/)
   })
 
+  it("announces a missing priority without repeating the default task type", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const milestone = within(await screen.findByTestId("row-g10"))
+    expect(milestone.getByText("No priority")).toHaveClass("sr-only")
+    expect(milestone.getByText("Type: milestone")).toHaveClass("sr-only")
+    expect(screen.queryByText("Type: task")).not.toBeInTheDocument()
+  })
+
   it("names the columns above the list", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const header = await screen.findByTestId("list-header")

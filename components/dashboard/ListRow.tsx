@@ -193,11 +193,13 @@ export function ListRow({ task, byId, nested, dimmed, expanded, subtaskCount = 0
       </div>
       <div className={styles.fields}>
         <span title={task.type === "task" ? undefined : `Type: ${task.type}`}>
-          <span className="sr-only">Type: {task.type}</span>
           {task.type !== "task" && (
-            <span aria-hidden>
-              <TypeIcon type={task.type} /> <span className={styles.type}>{task.type}</span>
-            </span>
+            <>
+              <span className="sr-only">Type: {task.type}</span>
+              <span aria-hidden>
+                <TypeIcon type={task.type} /> <span className={styles.type}>{task.type}</span>
+              </span>
+            </>
           )}
         </span>
         <span className={styles.dependencies}>
@@ -234,10 +236,16 @@ export function ListRow({ task, byId, nested, dimmed, expanded, subtaskCount = 0
         <ListDate label="Started" value={task.start} today={today} />
         <ListDate label="Done" value={task.completed} today={today} />
         <span>
-          <PriorityFlag priority={task.priority} />
-          <span aria-hidden className={styles.priority}>
-            {task.priority}
-          </span>
+          {task.priority ? (
+            <>
+              <PriorityFlag priority={task.priority} />
+              <span aria-hidden className={styles.priority}>
+                {task.priority}
+              </span>
+            </>
+          ) : (
+            <span className="sr-only">No priority</span>
+          )}
         </span>
         <CopyLinkButton
           name={task.name}
