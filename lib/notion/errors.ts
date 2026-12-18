@@ -2,7 +2,7 @@
 export const isUnauthorized = (e: unknown) =>
   typeof e === "object" && e !== null && (e as { code?: unknown }).code === "unauthorized"
 
-/** How long to wait after a 429 when Notion sends no usable Retry-After. */
+/** How long to wait after a 429 or 529 when Notion sends no usable Retry-After. */
 export const DEFAULT_RATE_LIMIT_WAIT_MS = 60_000
 
 /**
@@ -12,12 +12,14 @@ export const DEFAULT_RATE_LIMIT_WAIT_MS = 60_000
 export const MAX_RATE_LIMIT_WAIT_MS = 5 * 60_000
 
 /**
- * Notion answered 429 (rate_limited): how long it asks to wait, in ms. Retry-After counts only as whole
+ * Notion answered 429 (rate_limited) or 529 (service_overload): how long it asks to wait, in ms. Retry-After counts only as whole
  * seconds ("0" is no wait), capped at MAX_RATE_LIMIT_WAIT_MS; without one, or in another form (a date,
  * a fraction), DEFAULT_RATE_LIMIT_WAIT_MS. null for any other error.
  */
 export function rateLimitWaitMs(e: unknown): number | null {
-  if (typeof e !== "object" || e === null || (e as { code?: unknown }).code !== "rate_limited") return null
+  if (typeof e !== "object" || e === null) return null
+  const code = (e as { code?: unknown }).code
+  if (code !== "rate_limited" && code !== "service_overload") return null
   const headers = (e as { headers?: unknown }).headers
   // Headers (or anything with get(), as the SDK accepts), or a plain object.
   const raw =

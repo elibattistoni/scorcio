@@ -870,12 +870,14 @@ describe("loadDocContent", () => {
 
   it("serves an unchanged doc from the cache: 1 request, the page check", async () => {
     const cache = new DocCache()
+    const record = jest.fn()
     const notion = notionWith(docParent, oneParagraph())
-    const first = await loadDocContent(DOC, undefined, { cache, now: after(5) })
-    const second = await loadDocContent(DOC, undefined, { cache, now: after(10) })
+    const first = await loadDocContent(DOC, undefined, { cache, now: after(5), record })
+    const second = await loadDocContent(DOC, undefined, { cache, now: after(10), record })
     expect(second).toBe(first)
     expect(notion.pages.retrieve).toHaveBeenCalledTimes(2)
     expect(notion.blocks.children.list).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls).toEqual([[{ kind: "cache-hit", category: "doc-body" }]])
   })
 
   it("reads the body again when Last edited changed", async () => {

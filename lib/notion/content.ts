@@ -17,6 +17,7 @@ import {
   type NotionColor,
 } from "@/lib/data/types"
 import { readWithNotion } from "./client"
+import { recordDiagnostic, type RecordDiagnostic } from "./diagnostics.local"
 import { paceBlockRead, type Pacer } from "./pacing"
 import { withReadSignal } from "./read-signal"
 import { compactId, DOCUMENTS_DS, TASKS_DS } from "./ids"
@@ -501,7 +502,11 @@ const docCache = new DocCache()
 export async function loadDocContent(
   pageId: string,
   signal?: AbortSignal,
-  { cache = docCache, now = Date.now }: { cache?: DocCache; now?: () => number } = {},
+  {
+    cache = docCache,
+    now = Date.now,
+    record = recordDiagnostic,
+  }: { cache?: DocCache; now?: () => number; record?: RecordDiagnostic } = {},
 ): Promise<DocContent | null> {
   const scoped = <T>(read: () => Promise<T>) => (signal ? withReadSignal(signal, read) : read())
   // Its error (e.g. 404) is the answer.
@@ -512,7 +517,10 @@ export async function loadDocContent(
   }
   const lastEdited = page.last_edited_time
   const cached = cache.get(pageId, lastEdited)
-  if (cached) return cached
+  if (cached) {
+    record({ kind: "cache-hit", category: "doc-body" })
+    return cached
+  }
   const readStartedAt = now()
   const blocks = await scoped(() =>
     readWithNotion(notion =>

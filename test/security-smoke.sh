@@ -165,6 +165,10 @@ curl -s -D "$TMP/health.h" -o /dev/null "$BASE/api/health"
 check "health API has a CSP" test -n "$(header content-security-policy "$TMP/health.h")"
 check "health API is never cached" test "$(header cache-control "$TMP/health.h")" = "no-store"
 expect_status "foreign Host, health API" 403 -H "$FOREIGN" "$BASE/api/health"
+expect_status "own Host, diagnostics API" 200 "$BASE/api/diagnostics"
+curl -s -D "$TMP/diagnostics.h" -o /dev/null "$BASE/api/diagnostics"
+check "diagnostics API is never cached" test "$(header cache-control "$TMP/diagnostics.h")" = "no-store"
+expect_status "foreign Host, diagnostics API" 403 -H "$FOREIGN" "$BASE/api/diagnostics"
 
 # Known exception: Next.js's path-cleanup redirects (trailing or double slash) answer before proxy.ts.
 # They must carry no page content, and point back to the same origin, where the check applies.
