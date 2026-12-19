@@ -274,10 +274,10 @@ export function TabBar() {
             <li
               key={tab.id}
               ref={active ? activeRef : null}
-              className={`group flex h-8 max-w-[min(14rem,100%)] min-w-0 shrink-0 items-center rounded-t-lg border-x border-t-2 border-line text-sm ${
+              className={`group flex h-8 max-w-[min(14rem,100%)] min-w-0 shrink-0 items-center rounded-t-lg border border-t-2 border-line text-sm ${
                 active
-                  ? "border-t-link bg-page font-semibold text-neutral-900 dark:text-neutral-50"
-                  : "border-b bg-sidebar text-neutral-600 hover:bg-selected dark:text-neutral-400"
+                  ? "border-t-link border-b-transparent bg-page font-semibold text-neutral-900 dark:text-neutral-50"
+                  : "bg-sidebar text-neutral-600 hover:bg-selected dark:text-neutral-400"
               }`}
             >
               <Link

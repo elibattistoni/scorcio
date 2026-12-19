@@ -334,6 +334,42 @@ describe("tabs", () => {
     expect(strip.scrollLeft).toBe(0)
   })
 
+  it("keeps the active tab visible when an earlier label grows or the strip narrows", async () => {
+    const original = window.ResizeObserver
+    const resize = new Map<Element, () => void>()
+    window.ResizeObserver = class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(item: Element) {
+        resize.set(item, () => this.callback([], this))
+      }
+      unobserve(item: Element) {
+        resize.delete(item)
+      }
+      disconnect() {
+        resize.clear()
+      }
+    }
+    try {
+      localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify({ tabs: [GARDEN, RECIPES], active: 1 }))
+      await renderAt(RECIPES)
+      const strip = tabBar().getByRole("list")
+      const [first, active] = tabBar().getAllByRole("listitem")
+      let width = 200
+      let firstWidth = 100
+      strip.getBoundingClientRect = () => new DOMRect(0, 0, width, 32)
+      active.getBoundingClientRect = () => new DOMRect(firstWidth - strip.scrollLeft, 0, 100, 32)
+
+      firstWidth = 150
+      resize.get(first)?.()
+      expect(strip.scrollLeft).toBe(50)
+      width = 120
+      resize.get(strip)?.()
+      expect(strip.scrollLeft).toBe(130)
+    } finally {
+      window.ResizeObserver = original
+    }
+  })
+
   it("switches back to the tab Back lands on, and forward again", async () => {
     await renderAt(GARDEN)
     fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
