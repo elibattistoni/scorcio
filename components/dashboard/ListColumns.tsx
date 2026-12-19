@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -144,6 +145,15 @@ const actionClass =
 export function ColumnsButton({ cancelMove }: { cancelMove: () => void }) {
   const { settings, change, layout, ...controller } = useColumns()
   const [open, setOpen] = useState(false)
+  const [tooltip, setTooltip] = useState(false)
+  useEffect(() => {
+    if (!tooltip) return
+    function dismissTip(event: KeyboardEvent) {
+      if (event.key === "Escape") setTooltip(false)
+    }
+    document.addEventListener("keydown", dismissTip)
+    return () => document.removeEventListener("keydown", dismissTip)
+  }, [tooltip])
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -163,6 +173,7 @@ export function ColumnsButton({ cancelMove }: { cancelMove: () => void }) {
   function close() {
     setOpen(false)
     trigger.current?.focus({ preventScroll: true })
+    setTooltip(false)
   }
   return (
     <div
@@ -178,9 +189,14 @@ export function ColumnsButton({ cancelMove }: { cancelMove: () => void }) {
         ref={trigger}
         type="button"
         aria-label="Columns"
-        className="peer grid h-9 w-9 pointer-coarse:h-11 place-items-center rounded text-muted hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-expanded:bg-selected"
+        className="grid h-9 w-9 pointer-coarse:h-11 place-items-center rounded text-muted hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-expanded:bg-selected"
         aria-expanded={open}
+        onFocus={() => setTooltip(!open)}
+        onBlur={() => setTooltip(false)}
+        onMouseEnter={() => setTooltip(!open)}
+        onMouseLeave={() => setTooltip(false)}
         onClick={() => {
+          setTooltip(false)
           cancelMove()
           setOpen(!open)
         }}
@@ -197,10 +213,10 @@ export function ColumnsButton({ cancelMove }: { cancelMove: () => void }) {
           <path d="M6 3v10m4-10v10" />
         </svg>
       </button>
-      {!open && (
+      {!open && tooltip && (
         <span
           role="tooltip"
-          className="pointer-events-none invisible absolute top-full left-0 mt-1 rounded bg-neutral-800 px-2 py-1 text-xs text-white shadow peer-hover:visible peer-focus:visible dark:bg-neutral-200 dark:text-neutral-900"
+          className="pointer-events-none absolute top-full left-0 mt-1 rounded bg-neutral-800 px-2 py-1 text-xs text-white shadow dark:bg-neutral-200 dark:text-neutral-900"
         >
           Columns
         </span>
@@ -307,7 +323,7 @@ export function ColumnHeading({
         draggable
         aria-pressed={moving === id}
         aria-label={`Move ${label}`}
-        title="Drag to reorder, tap two headings or use Alt + Left or Right"
+        title={`${label} · Drag to reorder, tap two headings or use Alt + Left or Right`}
         aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
         onDragStart={e => {
           pick(null)
@@ -325,7 +341,7 @@ export function ColumnHeading({
           const target = layout.columns[layout.columns.indexOf(id) + (e.key === "ArrowLeft" ? -1 : 1)]
           if (target) move(id, target)
         }}
-        className="h-full min-w-0 cursor-grab rounded pr-1 text-left wrap-anywhere hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-pressed:bg-selected"
+        className="h-full min-w-0 cursor-grab overflow-hidden rounded text-left text-ellipsis wrap-normal hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-pressed:bg-selected"
       >
         {label}
       </button>
@@ -338,6 +354,26 @@ export function ColumnHeading({
 export function Divider({ id, width, fit }: { id?: ColumnId; width: number; fit?: () => number }) {
   const { settings, change, layout } = useColumns()
   const start = useRef<{ x: number; width: number; value: number } | null>(null)
+  const [capture, setCapture] = useState<{ target: HTMLElement; pointerId: number } | null>(null)
+  const cancelDrag = useEffectEvent((target: HTMLElement) => {
+    start.current = null
+    setCapture(null)
+    preview(target)
+  })
+  // Pointer capture doesn't move keyboard focus to the divider.
+  useEffect(() => {
+    if (!capture) return
+    const { target, pointerId } = capture
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !start.current) return
+      event.preventDefault()
+      event.stopPropagation()
+      cancelDrag(target)
+      if (target.hasPointerCapture?.(pointerId)) target.releasePointerCapture(pointerId)
+    }
+    window.addEventListener("keydown", escape, true)
+    return () => window.removeEventListener("keydown", escape, true)
+  }, [capture])
   const label = id ? layout.catalog.get(id)!.label : "Task"
   const clamp = (n: number) => (id ? clampWidth(n) : Math.round(Math.max(140, Math.min(layout.maxName, n))))
   function resize(value?: number) {
@@ -363,6 +399,7 @@ export function Divider({ id, width, fit }: { id?: ColumnId; width: number; fit?
     const drag = start.current
     start.current = null
     if (!drag) return
+    setCapture(null)
     preview(event.currentTarget)
     if (drag.value !== drag.width) resize(drag.value)
   }
@@ -387,6 +424,7 @@ export function Divider({ id, width, fit }: { id?: ColumnId; width: number; fit?
         if (e.button !== 0 || e.isPrimary === false) return
         e.preventDefault()
         e.currentTarget.setPointerCapture(e.pointerId)
+        setCapture({ target: e.currentTarget, pointerId: e.pointerId })
         start.current = { x: e.clientX, width, value: width }
       }}
       onPointerMove={e => {
@@ -397,6 +435,7 @@ export function Divider({ id, width, fit }: { id?: ColumnId; width: number; fit?
       }}
       onPointerUp={finish}
       onPointerCancel={e => {
+        setCapture(null)
         start.current = null
         preview(e.currentTarget)
       }}

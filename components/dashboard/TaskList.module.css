@@ -99,6 +99,9 @@
   padding: 0.25rem;
   overflow-wrap: anywhere;
 }
+.header .fields > [data-column] {
+  padding-inline: 0.1875rem;
+}
 .fields > button {
   text-align: left;
   min-height: 2rem;
