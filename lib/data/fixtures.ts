@@ -303,8 +303,16 @@ export function buildFixtures(today: string): Fixtures {
       ],
       comments: [
         statusComment(-4, "09:10", "todo", "in progress"),
-        comment(-3, "17:45", "Month grid works; bars overlap when two windows share a week. Stacking them for now."),
-        comment(-1, "11:20", "Opened the PR. Print styles can move to a follow-up if needed.", "Scorcio"),
+        comment(
+          -3,
+          "17:45",
+          "The month grid works with the sample plants. Bars overlap when two sowing windows share a week, so I have stacked them for now. I also checked the labels on a small screen; long variety names still need some attention.",
+        ),
+        comment(
+          -1,
+          "11:20",
+          "Opened the PR. The calendar now keeps the harvest and sowing bars separate even in months with several crops. Print styles can move to a follow-up if needed.\nDesign reference: https://example.com/garden/calendar/sowing-and-harvest-window-layout",
+        ),
       ],
       blocking: ["g4"],
       lastEdited: at(-1, "11:20"),

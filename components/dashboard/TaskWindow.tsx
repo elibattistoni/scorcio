@@ -492,20 +492,22 @@ function PanelBody({
       const truncated = content.status === "ready" && content.content.commentsTruncated
       if (comments.length === 0 && !truncated) return <Muted>No comments yet.</Muted>
       return (
-        <ol className="space-y-3">
+        <ol className="divide-y divide-line-soft">
           {truncated && (
-            <li>
+            <li className="pb-3 last:pb-0">
               <Truncated what="comments" />
             </li>
           )}
           {comments.map(c => (
-            <li key={c.id}>
-              <p className="text-xs text-muted">
-                <span className="font-medium text-neutral-700 dark:text-neutral-300">{c.author}</span> ·{" "}
-                {formatDateTime(c.created)}
+            <li key={c.id} className="py-3 first:pt-0 last:pb-0">
+              <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 wrap-anywhere">
+                <span className="font-semibold text-neutral-800 dark:text-neutral-200">{c.author}</span>
+                <time dateTime={c.created} className="text-xs text-muted">
+                  {formatDateTime(c.created)}
+                </time>
               </p>
-              {/* Long URLs break anywhere instead of running out of the panel. */}
-              <p className="mt-0.5 leading-5 whitespace-pre-line wrap-break-word">
+              {/* Long URLs and inline code break anywhere instead of running out of the panel. */}
+              <p className="mt-1 leading-5 whitespace-pre-line wrap-anywhere">
                 <Rich spans={linkify(c.rich)} />
               </p>
             </li>
