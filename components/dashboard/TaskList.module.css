@@ -1,9 +1,12 @@
 .table {
-  --divider: color-mix(in srgb, var(--line), var(--page) 35%);
-  --connector: color-mix(in srgb, var(--tree-line), var(--page) 16%);
+  --divider: color-mix(in srgb, var(--line), var(--page) 70%);
+  --connector: color-mix(in srgb, var(--tree-line), var(--page) 55%);
+}
+/* Bound both scrollports together so sticky fields meet the automatic Task divider. */
+.table[data-pinned="false"] {
+  max-width: calc(var(--name-width) + var(--fields-width));
 }
 /* One width for each field in both header and rows, including empty cells and the copy action. */
-.header,
 .scroll {
   font-size: 0.75rem;
   line-height: 1rem;
@@ -20,6 +23,8 @@
   z-index: 3;
 }
 .header {
+  font-size: 0.625rem;
+  line-height: 0.875rem;
   overflow: hidden;
   font-weight: 500;
   color: var(--muted);
@@ -51,7 +56,7 @@
 }
 .row {
   height: 2.5rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--line-soft), var(--page) 30%);
+  border-bottom: 1px solid color-mix(in srgb, var(--line-soft), var(--page) 60%);
 }
 .row :is(button, a) {
   scroll-margin-top: 3rem;
@@ -87,12 +92,9 @@
    Each elbow starts under the preceding pill's dot. Run the outer stem through child rows
    only if another top-level sibling follows. The extra pixel bridges the row border. */
 .tree {
-  --stem: 0.8125rem;
-  --elbow: 0.875rem;
-  --toggle: 0px;
-}
-.table[data-pinned="true"] .tree {
+  --stem: 0.5625rem;
   --elbow: 0.5rem;
+  --toggle: 0px;
 }
 .tree > li:has(.branch > button) {
   --toggle: 1.75rem;
@@ -142,7 +144,7 @@
 .branch > span {
   position: absolute;
   left: var(--child-stem);
-  top: calc(50% + 0.6875rem);
+  top: calc(50% + 0.5625rem);
   bottom: -1px;
   border-left: 1px solid var(--connector);
 }
@@ -187,8 +189,7 @@
     place-items: center;
   }
 }
-/* Only the wider phone cells have space for icon labels. */
-.table[data-compact="false"] :is(.priority, .type) {
+.table[data-compact="false"] .type {
   display: none;
 }
 .fields > div > button:hover {
@@ -231,8 +232,23 @@
   align-items: center;
   gap: 0.25rem;
 }
+/* Stack the flag and label in a manually narrowed column. */
+.row .fields > [data-column="priority"] {
+  container: priority / inline-size;
+  padding-inline: 0;
+}
+@container priority (width < 68px) {
+  .priorityContent {
+    flex-direction: column;
+    gap: 0;
+  }
+  .priority {
+    font-size: 0.625rem;
+  }
+}
 /* A 40px manual column has room for two stacked counts, even at touch sizes. */
 .row .fields > [data-column="dependencies"] {
+  container: counts / inline-size;
   padding: 0;
 }
 .dependencies {
@@ -240,14 +256,22 @@
   max-width: 100%;
   flex-wrap: wrap;
   justify-content: center;
-  column-gap: 0.5rem;
+  gap: 2px 4px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .dependencies > span {
   display: inline-flex;
+  border-radius: 0.25rem;
+  padding-inline: 0.25rem;
   align-items: center;
   gap: 2px;
+}
+@container counts (width < 56px) {
+  .dependencies > span {
+    padding-inline: 1px;
+    font-size: 0.625rem;
+  }
 }
 /* Manual sizing and narrow screens share a pinned, horizontally scrollable task name. */
 .table[data-pinned="true"] .track {
@@ -285,7 +309,7 @@
   position: static;
   box-shadow: none;
 }
-.table[data-compact="true"] .row .fields > :not([data-column="dependencies"]) {
+.table[data-compact="true"] .row .fields > :not([data-column="dependencies"], [data-column="priority"]) {
   padding-inline: 0.5rem;
 }
 /* Leave half a resize handle on each side, with a consistent 8px label inset. */
@@ -310,8 +334,9 @@
 .header .fields > [data-column]:nth-last-child(2) [role="separator"]:not(:hover, :focus-visible)::after {
   border-color: transparent;
 }
-.header .task {
-  z-index: 1;
+/* Keep scrolling resize handles behind the pinned Task heading. */
+.header .fields {
+  isolation: isolate;
 }
 @container list (width < 50rem) {
   /* Give date controls more room at the desktop threshold. */

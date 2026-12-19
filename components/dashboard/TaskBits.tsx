@@ -50,10 +50,13 @@ export const STATUS_STYLE: Record<Status, { pill: string; dot: string; chart: st
   },
 }
 
-export function StatusPill({ status }: { status: Status }) {
+export function StatusPill({ status, compact = false }: { status: Status; compact?: boolean }) {
+  const size = compact
+    ? "min-h-4.5 gap-1 rounded px-1.5 py-0.5 text-[0.6875rem] leading-3.5"
+    : "min-h-5.5 gap-1.5 rounded-full px-2.5 py-[3px] text-xs"
   return (
     <span
-      className={`inline-flex min-h-5.5 shrink-0 items-center gap-1.5 rounded-full px-2.5 py-[3px] text-xs font-medium whitespace-nowrap ring-1 ring-inset ${STATUS_STYLE[status].pill}`}
+      className={`inline-flex shrink-0 items-center ${size} font-medium whitespace-nowrap ring-1 ring-inset ${STATUS_STYLE[status].pill}`}
     >
       <span aria-hidden className={`size-1.5 rounded-full ${STATUS_STYLE[status].dot}`} />
       <span>{status}</span>

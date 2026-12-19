@@ -113,6 +113,8 @@ export function ListTable({ children }: { children: ReactNode }) {
                     Object.assign(clone.style, {
                       position: "fixed",
                       visibility: "hidden",
+                      // Fit needs the full badge and flag widths, without inline-size containment.
+                      containerType: "normal",
                       width: "max-content",
                       maxWidth: "none",
                       whiteSpace: "nowrap",
@@ -241,7 +243,7 @@ function DependencyCount({
       role="img"
       aria-label={description}
       title={description}
-      className={blocking ? "text-(--blocking-fg)" : "text-(--danger-fg)"}
+      className={blocking ? "bg-(--blocking-bg) text-(--blocking-fg)" : "bg-(--danger-bg) text-(--danger-fg)"}
     >
       <BlockedIcon />
       {count ? `${count}${partial ? "+" : ""}` : "?"}
@@ -345,7 +347,7 @@ export function ListRow({ task, byId, dimmed, expanded, subtaskCount = 0, onTogg
             taskId={task.id}
             className={`flex min-w-0 items-center gap-2 py-2 text-sm pointer-coarse:py-3 ${dimmed ? "text-muted" : ""}`}
           >
-            <StatusPill status={task.status} />
+            <StatusPill compact status={task.status} />
             <span title={task.name}>{task.name}</span>
             {expanded === false && <span className="text-xs text-muted">({subtaskCount})</span>}
           </TaskLink>
