@@ -34,8 +34,8 @@ const FIRST: Record<SortBy, Record<SortDirection, string>> = {
 
 export function TaskList({ projectId }: { projectId: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const columns = useListColumns(projectId, containerRef)
   const { workspace, status } = useData()
+  const columns = useListColumns(projectId, containerRef, workspace.taskFields)
   // Kept per project while the app is open, so they survive a switch to the Graph or Docs tab.
   const [filters, setFilters] = useViewOption<ListFilters>(`list:${projectId}:filters`, NO_FILTERS)
   const [sortBy, setSortBy] = useViewOption<SortBy>(`list:${projectId}:sort`, "priority")
@@ -72,7 +72,11 @@ export function TaskList({ projectId }: { projectId: string }) {
   return (
     <ListColumnsProvider value={columns}>
       <div ref={containerRef} className="@container/list">
-        <div className="flex flex-wrap items-center gap-2 pb-3" role="toolbar" aria-label="Filters and sorting">
+        <div
+          className="relative flex flex-wrap items-center gap-2 pb-3"
+          role="toolbar"
+          aria-label="Filters and sorting"
+        >
           <button
             type="button"
             className="rounded-md border border-line bg-card px-2.5 py-2 text-sm @3xl/list:hidden"
@@ -149,7 +153,7 @@ export function TaskList({ projectId }: { projectId: string }) {
                 <option value="created">Created at</option>
               </Select>
             </label>
-            <ColumnsButton />
+            <ColumnsButton key={projectId} />
             <DirectionButton sortBy={sortBy} direction={direction} onChange={setDirection} />
           </div>
         </div>

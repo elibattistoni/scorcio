@@ -13,7 +13,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react"
 import {
-  COLUMNS,
+  type BuiltinId,
+  type NamedLayout,
   COLUMN_STORAGE_KEY,
   DEFAULT_COLUMNS,
   clampWidth,
@@ -22,6 +23,9 @@ import {
   type ColumnId,
   type ColumnSettings,
 } from "@/lib/data/list-columns"
+
+import type { Task, TaskField } from "@/lib/data/types"
+import { LayoutPicker } from "./LayoutPicker"
 
 let memory: string | null = null
 function snapshot() {
@@ -49,10 +53,19 @@ function subscribe(notify: () => void) {
     window.removeEventListener("list-columns", notify)
   }
 }
-export function useListColumns(projectId: string, containerRef: RefObject<HTMLDivElement | null>) {
+export function useListColumns(
+  projectId: string,
+  containerRef: RefObject<HTMLDivElement | null>,
+  fields?: TaskField[],
+) {
   const raw = useSyncExternalStore(subscribe, snapshot, () => null)
   const store = useMemo(() => readColumns(raw), [raw])
-  const settings = store.projects[projectId] ?? store.global
+  const saved = store.projects[projectId] ?? store.global
+  // Capture the current field order when a project or named snapshot is saved.
+  const settings = useMemo(() => {
+    const added = fields?.map(f => f.id).filter(id => !saved.order.includes(id)) ?? []
+    return added.length ? { ...saved, order: [...saved.order, ...added] } : saved
+  }, [fields, saved])
   // The fallback belongs to the store, so its notice survives a List remount too.
   const storageFailed = useSyncExternalStore(
     subscribe,
@@ -60,7 +73,7 @@ export function useListColumns(projectId: string, containerRef: RefObject<HTMLDi
     () => false,
   )
   const [available, setAvailable] = useState(1024)
-  const layout = useMemo(() => columnLayout(settings, available), [settings, available])
+  const layout = useMemo(() => columnLayout(settings, available, fields), [settings, available, fields])
   useEffect(() => {
     if (!containerRef.current || typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(entries => setAvailable(entries[0].contentRect.width))
@@ -81,7 +94,18 @@ export function useListColumns(projectId: string, containerRef: RefObject<HTMLDi
     settings,
     layout,
     storageFailed,
+    layouts: store.layouts,
+    saveLayouts(layouts: NamedLayout[]) {
+      save({ ...store, layouts })
+    },
     overridden: !!store.projects[projectId],
+    move(id: ColumnId, target: ColumnId) {
+      const moved = moveColumn({ ...settings, order: layout.order }, id, target)
+      // Keep dormant fields in their slots when reordering the available ones.
+      let i = 0
+      const order = settings.order.map(key => (layout.catalog.has(key) ? moved.order[i++] : key))
+      save({ ...store, projects: { ...store.projects, [projectId]: { ...settings, order } } })
+    },
     change(next: ColumnSettings) {
       save({ ...store, projects: { ...store.projects, [projectId]: next } })
     },
@@ -123,9 +147,13 @@ export function ColumnsButton() {
   const { settings, change, layout } = controller
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (open) panel.current?.scrollIntoView?.({ block: "nearest" })
+  }, [open])
   return (
     <div
-      className="relative"
+      className="@md/list:relative"
       onKeyDown={e => {
         if (e.key === "Escape" && open) {
           e.stopPropagation()
@@ -139,18 +167,28 @@ export function ColumnsButton() {
       </button>
       {open && (
         <div
+          ref={panel}
           role="region"
           aria-label="List columns"
-          className="absolute right-0 z-30 mt-1 max-h-[70vh] w-[min(24rem,85vw)] overflow-auto rounded-lg border border-line bg-card p-3 shadow-lg"
+          className="absolute right-0 z-30 mt-1 max-h-[70vh] w-[min(24rem,100cqw)] overflow-auto rounded-lg border border-line bg-card p-3 shadow-lg"
         >
           <p className="mb-2 text-sm">
             Task stays visible. {controller.overridden ? "Project settings" : "Global settings"}.
           </p>
+          <LayoutPicker
+            layouts={controller.layouts}
+            saveLayouts={controller.saveLayouts}
+            settings={settings}
+            apply={change}
+          />
+          {controller.storageFailed && (
+            <p role="status">Settings work for this session because browser storage is unavailable.</p>
+          )}
           {layout.order.map((id, i) => {
-            const column = COLUMNS.find(c => c.id === id)!
+            const column = layout.catalog.get(id)!
             return (
               <div key={id} className="flex items-center gap-1 py-1">
-                <label className="flex min-h-9 flex-1 items-center gap-2 text-sm">
+                <label className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-sm wrap-anywhere">
                   <input
                     type="checkbox"
                     checked={settings.visible.includes(id)}
@@ -168,7 +206,7 @@ export function ColumnsButton() {
                   className={buttonClass}
                   aria-label={`Move ${column.label} earlier`}
                   disabled={i === 0}
-                  onClick={() => change(moveColumn({ ...settings, order: layout.order }, id, layout.order[i - 1]))}
+                  onClick={() => controller.move(id, layout.order[i - 1])}
                 >
                   ←
                 </button>
@@ -177,7 +215,7 @@ export function ColumnsButton() {
                   className={buttonClass}
                   aria-label={`Move ${column.label} later`}
                   disabled={i === layout.order.length - 1}
-                  onClick={() => change(moveColumn({ ...settings, order: layout.order }, id, layout.order[i + 1]))}
+                  onClick={() => controller.move(id, layout.order[i + 1])}
                 >
                   →
                 </button>
@@ -222,9 +260,6 @@ export function ColumnsButton() {
               Close
             </button>
           </div>
-          {controller.storageFailed && (
-            <p role="status">Settings work for this session; browser storage is unavailable.</p>
-          )}
         </div>
       )}
     </div>
@@ -232,9 +267,9 @@ export function ColumnsButton() {
 }
 
 export function ColumnHeading({ id, width, fit }: { id: ColumnId; width: number; fit: () => number }) {
-  const { settings, change, layout } = useColumns()
+  const { settings, change, layout, move } = useColumns()
   const start = useRef<{ x: number; width: number; value: number } | null>(null)
-  const label = COLUMNS.find(c => c.id === id)!.label
+  const label = layout.catalog.get(id)!.label
   const resize = (n: number) => change({ ...settings, widths: { ...settings.widths, [id]: clampWidth(n) } })
   const resetPreview = (target: HTMLElement) =>
     writeColumnWidths(target.closest<HTMLDivElement>("[data-compact]"), layout.widths)
@@ -253,7 +288,7 @@ export function ColumnHeading({ id, width, fit }: { id: ColumnId; width: number;
       onDrop={e => {
         e.preventDefault()
         const from = e.dataTransfer.getData("text/scorcio-column") as ColumnId
-        if (settings.order.includes(from)) change(moveColumn({ ...settings, order: layout.order }, from, id))
+        if (layout.columns.includes(from)) move(from, id)
       }}
     >
       <span draggable onDragStart={e => e.dataTransfer.setData("text/scorcio-column", id)} className="cursor-grab pr-2">
@@ -307,10 +342,18 @@ export function ColumnHeading({ id, width, fit }: { id: ColumnId; width: number;
   )
 }
 
-export function ColumnCells({ cells, columns }: { cells: Record<ColumnId, ReactNode>; columns: ColumnId[] }) {
-  return columns.map(id => (
+export function ColumnCells({ cells, values }: { cells: Record<BuiltinId, ReactNode>; values: Task["fieldValues"] }) {
+  const { layout } = useColumns()
+  return layout.columns.map(id => (
     <div key={id} data-column={id}>
-      {cells[id]}
+      {id in cells ? (
+        cells[id as BuiltinId]
+      ) : (
+        <>
+          <span className="sr-only">{layout.catalog.get(id)!.label} </span>
+          {values?.[id as TaskField["id"]]}
+        </>
+      )}
     </div>
   ))
 }

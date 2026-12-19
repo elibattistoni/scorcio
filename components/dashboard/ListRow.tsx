@@ -261,7 +261,7 @@ export function ListRow({
       </div>
       <div className={styles.fields}>
         <ColumnCells
-          columns={columns}
+          values={task.fieldValues}
           cells={{
             type: (
               <span title={task.type === "task" ? undefined : `Type: ${task.type}`}>

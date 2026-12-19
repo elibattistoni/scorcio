@@ -1,3 +1,5 @@
+import type { TaskField } from "./types"
+
 /** Versioned, local-only List settings. Unknown fields never reach the grid. */
 export const COLUMNS = [
   { id: "type", label: "Type", width: 48 },
@@ -19,7 +21,11 @@ export const COLUMNS = [
   { id: "blocking", label: "Blocking", width: 180 },
   { id: "estimate", label: "Estimate (h)", width: 100 },
 ] as const
-export type ColumnId = (typeof COLUMNS)[number]["id"]
+export type BuiltinId = (typeof COLUMNS)[number]["id"]
+export type ColumnId = BuiltinId | TaskField["id"]
+function isColumnId(id: unknown): id is ColumnId {
+  return typeof id === "string" && (COLUMNS.some(c => c.id === id) || /^field:[a-z_]+:[\w.!~*'()%-]{1,384}$/.test(id))
+}
 export interface ColumnSettings {
   order: ColumnId[]
   visible: ColumnId[]
@@ -35,13 +41,11 @@ export const clampWidth = (width: number) => Math.round(Math.max(40, Math.min(64
 export function normalizeColumns(value: unknown): ColumnSettings {
   if (!value || typeof value !== "object") return DEFAULT_COLUMNS
   const v = value as Partial<ColumnSettings>
-  const ids = (a: unknown): ColumnId[] =>
-    Array.isArray(a) ? [...new Set(a.filter((id): id is ColumnId => COLUMNS.some(c => c.id === id)))] : []
+  const ids = (a: unknown): ColumnId[] => (Array.isArray(a) ? [...new Set(a.filter(isColumnId))] : [])
   const order = ids(v.order)
   const widths: ColumnSettings["widths"] = {}
-  for (const c of COLUMNS) {
-    const w = v.widths?.[c.id]
-    if (typeof w === "number" && Number.isFinite(w)) widths[c.id] = clampWidth(w)
+  for (const [id, w] of Object.entries(v.widths ?? {})) {
+    if (isColumnId(id) && typeof w === "number" && Number.isFinite(w)) widths[id] = clampWidth(w)
   }
   return {
     order: [...order, ...DEFAULT_COLUMNS.order.filter(id => !order.includes(id))],
@@ -49,13 +53,47 @@ export function normalizeColumns(value: unknown): ColumnSettings {
     widths,
   }
 }
+export interface NamedLayout {
+  name: string
+  settings: ColumnSettings
+}
+function starter(name: string, visible: BuiltinId[]): NamedLayout {
+  return { name, settings: { ...DEFAULT_COLUMNS, visible } }
+}
+export const STARTERS = [
+  starter("Compact", ["due", "priority"]),
+  starter("Development", ["type", "dependencies", "priority", "release", "branch", "prLink"]),
+  starter("Time tracking", ["spent", "start", "completed", "estimate"]),
+  starter("Planning", ["dependencies", "due", "priority", "release", "estimate"]),
+]
+
+export function validName(name: string, layouts: NamedLayout[]) {
+  return (
+    name.length > 0 &&
+    name.length <= 60 &&
+    ![...STARTERS, ...layouts].some(l => l.name.toLowerCase() === name.toLowerCase())
+  )
+}
+function readLayouts(value: unknown): NamedLayout[] {
+  const layouts: NamedLayout[] = []
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const name = typeof entry?.name === "string" ? entry.name.trim() : ""
+      if (validName(name, layouts) && Array.isArray(entry.settings?.visible))
+        layouts.push({ name, settings: normalizeColumns(entry.settings) })
+    }
+  }
+  return layouts
+}
+
 export interface ColumnStore {
+  layouts: NamedLayout[]
   version: 1
   global: ColumnSettings
   projects: Record<string, ColumnSettings>
 }
 export function readColumns(raw: string | null): ColumnStore {
-  const empty: ColumnStore = { version: 1, global: DEFAULT_COLUMNS, projects: {} }
+  const empty: ColumnStore = { version: 1, global: DEFAULT_COLUMNS, projects: {}, layouts: [] }
   try {
     const data = JSON.parse(raw ?? "null")
     if (data?.version !== 1) return empty
@@ -63,14 +101,25 @@ export function readColumns(raw: string | null): ColumnStore {
     if (data.projects && typeof data.projects === "object" && !Array.isArray(data.projects)) {
       for (const [id, settings] of Object.entries(data.projects)) projects[id] = normalizeColumns(settings)
     }
-    return { version: 1, global: normalizeColumns(data.global), projects }
+    return { version: 1, global: normalizeColumns(data.global), projects, layouts: readLayouts(data.layouts) }
   } catch {
     return empty
   }
 }
 
 /** The same effective order drives the menu, drag targets, headings and cells. */
-export function columnLayout(settings: ColumnSettings, available: number) {
+export function columnLayout(settings: ColumnSettings, available: number, fields: TaskField[] = []) {
+  const catalog = new Map<ColumnId, { label: string; width: number }>(COLUMNS.map(c => [c.id, c]))
+  for (const field of fields) {
+    if (field.id.startsWith("field:") && isColumnId(field.id)) {
+      const label = COLUMNS.some(c => c.label === field.label) ? field.label + " (Notion)" : field.label
+      catalog.set(field.id, { label, width: 140 })
+    }
+  }
+  // Keep unavailable IDs in storage, but never let them contribute widths or grid tracks.
+  const active = settings.order.filter(id => catalog.has(id))
+  for (const id of catalog.keys()) if (!active.includes(id)) active.push(id)
+  const visible = new Set(settings.visible)
   const narrowWidths: Partial<Record<ColumnId, number>> = {
     type: 40,
     dependencies: 92,
@@ -82,16 +131,16 @@ export function columnLayout(settings: ColumnSettings, available: number) {
     priority: 52,
   }
   const desktopWidth = (id: ColumnId) =>
-    settings.widths[id] ?? (available < 800 ? narrowWidths[id] : undefined) ?? COLUMNS.find(c => c.id === id)!.width
-  const desktopTotal = settings.visible.reduce((sum, id) => sum + desktopWidth(id), 44)
+    settings.widths[id] ?? (available < 800 ? narrowWidths[id] : undefined) ?? catalog.get(id)!.width
+  const desktopTotal = active.filter(id => visible.has(id)).reduce((sum, id) => sum + desktopWidth(id), 44)
   const compact = available < Math.max(704, desktopTotal + 144)
   const order =
-    compact && settings.order.join() === DEFAULT_COLUMNS.order.join()
-      ? ["due" as ColumnId, ...settings.order.filter(id => id !== "due")]
-      : settings.order
-  const columns = order.filter(id => settings.visible.includes(id))
+    compact && DEFAULT_COLUMNS.order.every((id, i) => active[i] === id)
+      ? ["due" as ColumnId, ...active.filter(id => id !== "due")]
+      : active
+  const columns = order.filter(id => visible.has(id))
   const widths = columns.map(id => settings.widths[id] ?? (compact ? 120 : desktopWidth(id)))
   const total = widths.reduce((a, b) => a + b, 44)
   const nameWidth = Math.max(140, available - Math.min(total, available < 432 ? 120 : available < 560 ? 240 : 360))
-  return { compact, order, columns, widths, nameWidth }
+  return { compact, order, columns, widths, nameWidth, catalog }
 }

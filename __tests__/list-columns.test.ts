@@ -1,6 +1,43 @@
 import { COLUMNS, DEFAULT_COLUMNS, columnLayout, normalizeColumns, readColumns } from "@/lib/data/list-columns"
 
 describe("local List settings", () => {
+  it("keeps unavailable fields dormant and restores choices by ID after a rename", () => {
+    const id = "field:number:a%25" as const
+    const saved = normalizeColumns({ order: [id], visible: [id, "due"], widths: { [id]: 212 } })
+    const before = columnLayout(saved, 1200, [{ id, label: "Size" }])
+    expect(before.columns).toEqual([id, "due"])
+    expect(before.widths).toEqual([212, 76])
+    expect(columnLayout(saved, 1200).columns).toEqual(["due"])
+    for (const other of ["field:number:b", "field:checkbox:a%25"] as const) {
+      const after = columnLayout(saved, 1200, [{ id: other, label: "Size" }])
+      expect(after.columns).toEqual(["due"])
+      expect(after.order).toContain(other)
+    }
+    const after = columnLayout(saved, 1200, [{ id, label: "Volume" }])
+    expect(after.catalog.get(id)?.label).toBe("Volume")
+    expect(after.widths).toEqual(before.widths)
+    expect(columnLayout(DEFAULT_COLUMNS, 390, [{ id, label: "Size" }]).columns[0]).toBe("due")
+  })
+
+  it("reads legacy preferences and skips broken or duplicate layouts", () => {
+    const old = { version: 1, global: { visible: ["type"] }, projects: { a: { visible: [] } } }
+    expect(readColumns(JSON.stringify(old)).layouts).toEqual([])
+    const layouts = [
+      null,
+      {},
+      { name: "broken" },
+      ...["  Mine ", "mine", "compact", "", "a".repeat(61)].map(name => ({
+        name,
+        settings: { visible: ["type", "bogus"], widths: { type: 0 } },
+      })),
+    ]
+    const store = readColumns(JSON.stringify({ ...old, layouts }))
+    expect(store.layouts).toEqual([
+      { name: "Mine", settings: { ...DEFAULT_COLUMNS, visible: ["type"], widths: { type: 40 } } },
+    ])
+    expect(store.projects.a.visible).toEqual([])
+    expect(store.global.visible).toEqual(["type"])
+  })
   it("recovers malformed storage and unknown versions", () => {
     for (const raw of [null, "broken", "null", '{"version":2}', "[]"])
       expect(readColumns(raw).global).toEqual(DEFAULT_COLUMNS)
