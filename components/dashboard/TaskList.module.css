@@ -158,8 +158,11 @@
   background: inherit;
   box-shadow: -1px 0 var(--divider);
 }
-.fields > * {
-  padding: 0.25rem;
+/* The grid area is the percentage basis, including while a column is resized.
+   Share the label inset with every detail value, leaving more room at 40px. */
+.fields > [data-column] {
+  padding-inline: clamp(2px, calc(100% - 40px), 8px) clamp(0px, calc((100% - 40px) / 4), 4px);
+  text-align: left;
 }
 .fields > button {
   text-align: left;
@@ -201,7 +204,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  text-align: center;
 }
 /* Only scroll where a real control already takes focus. Otherwise Chromium
    adds a Tab stop for every overflowing cell, even inside a task link. */
@@ -222,11 +224,6 @@
     min-height: 2.75rem;
   }
 }
-.priorityContent,
-.dependencies {
-  width: max-content;
-  margin-inline: auto;
-}
 .priorityContent {
   display: flex;
   align-items: center;
@@ -235,11 +232,11 @@
 /* Stack the flag and label in a manually narrowed column. */
 .row .fields > [data-column="priority"] {
   container: priority / inline-size;
-  padding-inline: 0;
 }
 @container priority (width < 68px) {
   .priorityContent {
     flex-direction: column;
+    align-items: flex-start;
     gap: 0;
   }
   .priority {
@@ -249,13 +246,11 @@
 /* A 40px manual column has room for two stacked counts, even at touch sizes. */
 .row .fields > [data-column="dependencies"] {
   container: counts / inline-size;
-  padding: 0;
 }
 .dependencies {
   display: flex;
   max-width: 100%;
   flex-wrap: wrap;
-  justify-content: center;
   gap: 2px 4px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -309,16 +304,14 @@
   position: static;
   box-shadow: none;
 }
-.table[data-compact="true"] .row .fields > :not([data-column="dependencies"], [data-column="priority"]) {
-  padding-inline: 0.5rem;
-}
-/* Leave half a resize handle on each side, with a consistent 8px label inset. */
+/* Reserve half the resize handle on the heading's ending edge. Values can
+   use this space, especially in the narrowest dependency and priority cells. */
 .header .fields > [data-column] {
-  padding: 0 4px 0 8px;
+  padding-inline-end: 4px;
 }
 @media (pointer: coarse) {
   .header .fields > [data-column] {
-    padding-inline: 8px;
+    padding-inline-end: 8px;
   }
 }
 .header [role="separator"]::after {
@@ -337,12 +330,6 @@
 /* Keep scrolling resize handles behind the pinned Task heading. */
 .header .fields {
   isolation: isolate;
-}
-@container list (width < 50rem) {
-  /* Give date controls more room at the desktop threshold. */
-  .table[data-compact="false"] .row .fields > div:has(time) {
-    padding-inline: 0.125rem;
-  }
 }
 @media (pointer: coarse) {
   .header .task {
