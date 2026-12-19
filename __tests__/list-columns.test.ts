@@ -9,14 +9,35 @@ import {
 
 describe("local List settings", () => {
   it("reserves room for the deepest branch, an in-progress pill and the start of the name", () => {
-    expect(columnLayout(DEFAULT_COLUMNS, 955).compact).toBe(true)
-    expect(columnLayout(DEFAULT_COLUMNS, 956)).toMatchObject({ compact: false, nameWidth: 268 })
+    expect(columnLayout(DEFAULT_COLUMNS, 955)).toMatchObject({ pinned: true, compact: false, nameWidth: 268 })
+    expect(columnLayout(DEFAULT_COLUMNS, 956)).toMatchObject({ pinned: false, compact: false, nameWidth: 268 })
     for (const available of [372, 390, 432, 560, 704, 799, 800, 955, 956, 1120]) {
       const { nameWidth } = columnLayout(DEFAULT_COLUMNS, available)
       expect(nameWidth - 82 - 97 - 8).toBeGreaterThanOrEqual(80)
       expect(available - nameWidth).toBeGreaterThanOrEqual(104)
     }
     expect(columnLayout(DEFAULT_COLUMNS, 342).nameWidth).toBe(238)
+  })
+
+  it("reveals Standard fields one at a time without resizing Task at the pinning threshold", () => {
+    let previousCount = 0
+    let previousName = 268
+    for (let available = 372; available <= 1120; available++) {
+      const { nameWidth, widths } = columnLayout(DEFAULT_COLUMNS, available)
+      let right = nameWidth
+      let count = 0
+      for (const width of widths) {
+        right += width
+        if (right > available) break
+        count++
+      }
+      expect(count - previousCount).toBeGreaterThanOrEqual(0)
+      expect(count - previousCount).toBeLessThanOrEqual(1)
+      expect(Math.abs(nameWidth - previousName)).toBeLessThanOrEqual(1)
+      if (available === 955 || available === 956) expect(count).toBe(8)
+      previousCount = count
+      previousName = nameWidth
+    }
   })
 
   it("fits a date with a four-digit year even in a narrow layout with fewer fields", () => {

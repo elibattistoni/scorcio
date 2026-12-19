@@ -91,7 +91,7 @@
   --elbow: 0.875rem;
   --toggle: 0px;
 }
-.table[data-compact="true"] .tree {
+.table[data-pinned="true"] .tree {
   --elbow: 0.5rem;
 }
 .tree > li:has(.branch > button) {
@@ -187,7 +187,7 @@
     place-items: center;
   }
 }
-/* Compact mode follows the total configured width, including sidebar changes. */
+/* Only the wider phone cells have space for icon labels. */
 .table[data-compact="false"] :is(.priority, .type) {
   display: none;
 }

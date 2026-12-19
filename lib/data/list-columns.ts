@@ -164,29 +164,18 @@ export function columnLayout(settings: ColumnSettings, available: number, fields
   for (const id of catalog.keys()) if (!order.includes(id)) order.push(id)
   const visible = new Set(settings.visible)
   // Reserve the nested branch (82px), the longest pill and gap (105px), and ~80px of name.
-  // Keep the four date defaults at 88px even when other fields shrink, to fit a four-digit year.
   const minAutoTask = 268
-  const narrowWidths: Partial<Record<ColumnId, number>> = {
-    dependencies: 102,
-    spent: 52,
-    priority: 62,
-  }
-  const desktopWidth = (id: ColumnId) =>
-    settings.widths[id] ?? (available < 800 ? narrowWidths[id] : undefined) ?? catalog.get(id)!.width
+  // Pinning the name must not also widen every field. Keep desktop widths until the
+  // phone layout, where Type and Priority include labels beside their icons.
+  const compact = available < 560
   const columns = order.filter(id => visible.has(id))
-  const desktopTotal = columns.reduce((sum, id) => sum + desktopWidth(id), 44)
-  const compact = available < Math.max(704, desktopTotal + minAutoTask)
-  const widths = columns.map(id => settings.widths[id] ?? (compact ? 120 : desktopWidth(id)))
+  const widths = columns.map(id => settings.widths[id] ?? (compact ? 120 : catalog.get(id)!.width))
   const total = widths.reduce((a, b) => a + b, 44)
-  // Clamp only the displayed width. A narrow window must not overwrite a wider saved preference.
+  const pinned = available < 704 || available < total + minAutoTask || settings.taskWidth !== undefined
+  // Give spare width to the fields until they all fit. Clamp the displayed width only,
+  // leaving the saved preference intact when the window narrows.
   const maxName = Math.max(140, Math.floor(available) - (columns.length ? 104 : 44))
-  const auto = compact
-    ? Math.min(
-        maxName,
-        Math.max(minAutoTask, available - Math.min(total, available < 432 ? 120 : available < 560 ? 240 : 360)),
-      )
-    : available - total
-  const nameWidth = settings.taskWidth === undefined ? Math.round(auto) : Math.min(maxName, settings.taskWidth)
-  const pinned = compact || settings.taskWidth !== undefined
+  const auto = Math.max(minAutoTask, Math.round(available - total))
+  const nameWidth = pinned ? Math.min(maxName, settings.taskWidth ?? auto) : auto
   return { compact, pinned, order, columns, widths, nameWidth, maxName, catalog }
 }
