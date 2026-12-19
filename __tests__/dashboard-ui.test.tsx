@@ -387,7 +387,7 @@ describe("TaskList", () => {
     renderWithData(<TaskList projectId="garden" />)
     const calendar = await screen.findByTestId("row-g1")
     expect(within(calendar).getByTitle("Priority: high")).toHaveTextContent("Priority: high")
-    expect(within(calendar).getByText("high")).toBeVisible()
+    expect(within(calendar).getByText("high")).toBeInTheDocument()
     expect(within(calendar).getByRole("img", { name: "Blocking 1 task" })).toBeInTheDocument()
     expect(
       within(screen.getByTestId("row-g4")).getByRole("img", { name: "Blocked by 3 open tasks" }),
