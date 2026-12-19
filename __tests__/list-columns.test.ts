@@ -19,6 +19,15 @@ describe("local List settings", () => {
     expect(columnLayout(DEFAULT_COLUMNS, 390, [{ id, label: "Size" }]).columns[0]).toBe("due")
   })
 
+  it("limits manual Task width without losing the wider saved preference", () => {
+    const saved = normalizeColumns({ ...DEFAULT_COLUMNS, taskWidth: 620 })
+    expect(columnLayout(saved, 320)).toMatchObject({ nameWidth: 216, pinned: true })
+    expect(columnLayout(saved, 1440)).toMatchObject({ nameWidth: 620, pinned: true, compact: false })
+    expect(normalizeColumns({ taskWidth: -1 }).taskWidth).toBe(140)
+    expect(normalizeColumns({ taskWidth: Infinity }).taskWidth).toBeUndefined()
+    expect(columnLayout(DEFAULT_COLUMNS, 1440).pinned).toBe(false)
+  })
+
   it("reads legacy preferences and skips broken or duplicate layouts", () => {
     const old = { version: 1, global: { visible: ["type"] }, projects: { a: { visible: [] } } }
     expect(readColumns(JSON.stringify(old)).layouts).toEqual([])

@@ -21,7 +21,7 @@ import { EmptyState, SkeletonRows } from "./Skeleton"
 import { Select } from "./Select"
 import { StatusPill } from "./TaskBits"
 import { ListRow, ListTable } from "./ListRow"
-import { ColumnsButton, ListColumnsProvider, useListColumns } from "./ListColumns"
+import { ListColumnsProvider, useListColumns } from "./ListColumns"
 import styles from "./TaskList.module.css"
 import { useViewOption } from "./ViewOptions"
 
@@ -72,11 +72,7 @@ export function TaskList({ projectId }: { projectId: string }) {
   return (
     <ListColumnsProvider value={columns}>
       <div ref={containerRef} className="@container/list">
-        <div
-          className="relative flex flex-wrap items-center gap-2 pb-3"
-          role="toolbar"
-          aria-label="Filters and sorting"
-        >
+        <div className="flex flex-wrap items-center gap-2 pb-3" role="toolbar" aria-label="Filters and sorting">
           <button
             type="button"
             className="rounded-md border border-line bg-card px-2.5 py-2 text-sm @3xl/list:hidden"
@@ -153,7 +149,6 @@ export function TaskList({ projectId }: { projectId: string }) {
                 <option value="created">Created at</option>
               </Select>
             </label>
-            <ColumnsButton key={projectId} />
             <DirectionButton sortBy={sortBy} direction={direction} onChange={setDirection} />
           </div>
         </div>
@@ -179,7 +174,7 @@ export function TaskList({ projectId }: { projectId: string }) {
             </button>
           </EmptyState>
         ) : (
-          <ListTable>
+          <ListTable key={projectId}>
             {groups.map(g => (
               <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
                 <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">

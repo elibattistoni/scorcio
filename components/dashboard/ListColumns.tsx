@@ -16,7 +16,6 @@ import {
   type BuiltinId,
   type NamedLayout,
   COLUMN_STORAGE_KEY,
-  DEFAULT_COLUMNS,
   clampWidth,
   columnLayout,
   readColumns,
@@ -123,7 +122,7 @@ export function useListColumns(
 }
 /** CSSOM preview avoids storage writes and row renders during a drag. */
 export function writeColumnWidths(node: HTMLDivElement | null, widths: number[]) {
-  node?.style.setProperty("--columns", [...widths.map(width => `${width}px`), "44px"].join(" "))
+  node?.style.setProperty("--columns", [...widths.map(width => `${width}px`), "minmax(44px, 1fr)"].join(" "))
   node?.style.setProperty("--fields-width", `${widths.reduce((sum, width) => sum + width, 44)}px`)
 }
 
@@ -140,125 +139,136 @@ export function moveColumn(settings: ColumnSettings, id: ColumnId, target: Colum
   order.splice(settings.order.indexOf(target), 0, id)
   return { ...settings, order }
 }
-const buttonClass =
-  "min-h-9 rounded border border-line px-2 text-sm hover:bg-hover focus-visible:ring-2 focus-visible:ring-blue-500"
-export function ColumnsButton() {
-  const controller = useColumns()
-  const { settings, change, layout } = controller
+const actionClass =
+  "rounded px-2 py-1 text-left hover:bg-hover focus-visible:ring-2 focus-visible:ring-blue-500 enabled:cursor-pointer disabled:opacity-50 pointer-coarse:min-h-11"
+export function ColumnsButton({ cancelMove }: { cancelMove: () => void }) {
+  const { settings, change, layout, ...controller } = useColumns()
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (open) panel.current?.scrollIntoView?.({ block: "nearest" })
+    if (!open) return
+    panel.current?.scrollIntoView?.({ block: "nearest" })
+    function dismiss(event: Event) {
+      const node = event.target as Node
+      if (!panel.current?.contains(node) && !trigger.current?.contains(node)) setOpen(false)
+    }
+    document.addEventListener("pointerdown", dismiss)
+    document.addEventListener("focusin", dismiss)
+    return () => {
+      document.removeEventListener("pointerdown", dismiss)
+      document.removeEventListener("focusin", dismiss)
+    }
   }, [open])
+  function close() {
+    setOpen(false)
+    trigger.current?.focus({ preventScroll: true })
+  }
   return (
     <div
-      className="@md/list:relative"
+      className="absolute inset-y-0 left-0 z-10 flex items-center"
       onKeyDown={e => {
         if (e.key === "Escape" && open) {
           e.stopPropagation()
-          setOpen(false)
-          trigger.current?.focus()
+          close()
         }
       }}
     >
-      <button ref={trigger} type="button" className={buttonClass} aria-expanded={open} onClick={() => setOpen(!open)}>
-        Columns
+      <button
+        ref={trigger}
+        type="button"
+        aria-label="Columns"
+        className="peer grid h-9 w-9 pointer-coarse:h-11 place-items-center rounded text-muted hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-expanded:bg-selected"
+        aria-expanded={open}
+        onClick={() => {
+          cancelMove()
+          setOpen(!open)
+        }}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 16 16"
+          className="size-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.35"
+        >
+          <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+          <path d="M6 3v10m4-10v10" />
+        </svg>
       </button>
+      {!open && (
+        <span
+          role="tooltip"
+          className="pointer-events-none invisible absolute top-full left-0 mt-1 rounded bg-neutral-800 px-2 py-1 text-xs text-white shadow peer-hover:visible peer-focus:visible dark:bg-neutral-200 dark:text-neutral-900"
+        >
+          Columns
+        </span>
+      )}
       {open && (
         <div
           ref={panel}
           role="region"
           aria-label="List columns"
-          className="absolute right-0 z-30 mt-1 max-h-[70vh] w-[min(24rem,100cqw)] overflow-auto rounded-lg border border-line bg-card p-3 shadow-lg"
+          className="absolute top-full left-0 mt-1 grid max-h-[min(70dvh,34rem)] w-[min(18rem,100cqw)] grid-rows-[auto_minmax(5rem,1fr)_auto] overflow-auto rounded-lg border border-line bg-page p-1.5 text-xs text-neutral-900 shadow-lg dark:text-neutral-100"
         >
-          <p className="mb-2 text-sm">
-            Task stays visible. {controller.overridden ? "Project settings" : "Global settings"}.
-          </p>
-          <LayoutPicker
-            layouts={controller.layouts}
-            saveLayouts={controller.saveLayouts}
-            settings={settings}
-            apply={change}
-          />
-          {controller.storageFailed && (
-            <p role="status">Settings work for this session because browser storage is unavailable.</p>
-          )}
-          {layout.order.map((id, i) => {
-            const column = layout.catalog.get(id)!
-            return (
-              <div key={id} className="flex items-center gap-1 py-1">
-                <label className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-sm wrap-anywhere">
-                  <input
-                    type="checkbox"
-                    checked={settings.visible.includes(id)}
-                    onChange={e =>
-                      change({
-                        ...settings,
-                        visible: e.target.checked ? [...settings.visible, id] : settings.visible.filter(c => c !== id),
-                      })
-                    }
-                  />
-                  {column.label}
-                </label>
-                <button
-                  type="button"
-                  className={buttonClass}
-                  aria-label={`Move ${column.label} earlier`}
-                  disabled={i === 0}
-                  onClick={() => controller.move(id, layout.order[i - 1])}
-                >
-                  ←
-                </button>
-                <button
-                  type="button"
-                  className={buttonClass}
-                  aria-label={`Move ${column.label} later`}
-                  disabled={i === layout.order.length - 1}
-                  onClick={() => controller.move(id, layout.order[i + 1])}
-                >
-                  →
-                </button>
-                <button
-                  type="button"
-                  className={buttonClass}
-                  aria-label={`Reset ${column.label} width`}
-                  onClick={() => {
-                    const widths = { ...settings.widths }
-                    delete widths[id]
-                    change({ ...settings, widths })
-                  }}
-                >
-                  Reset
-                </button>
-              </div>
-            )
-          })}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={buttonClass} onClick={() => change(DEFAULT_COLUMNS)}>
-              Reset all columns
-            </button>
-            <button type="button" className={buttonClass} onClick={controller.saveGlobal}>
+          <div className="min-w-0 px-1 pt-1">
+            <div className="mb-1 flex items-center justify-between pl-1 font-medium">
+              Columns
+              <button
+                type="button"
+                className="grid size-6 place-items-center rounded text-muted hover:bg-hover pointer-coarse:size-9"
+                aria-label="Close columns"
+                onClick={close}
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" stroke="currentColor" strokeWidth="1.5">
+                  <path d="m4 4 8 8m0-8-8 8" />
+                </svg>
+              </button>
+            </div>
+            <LayoutPicker
+              layouts={controller.layouts}
+              saveLayouts={controller.saveLayouts}
+              settings={settings}
+              apply={change}
+            />
+            {controller.storageFailed && (
+              <p role="status">Settings work for this session because browser storage is unavailable.</p>
+            )}
+          </div>
+          <div className="min-h-20 overflow-y-auto overscroll-contain py-1">
+            {layout.order.map(id => (
+              <label
+                key={id}
+                className="flex min-h-7 cursor-pointer items-center gap-2 rounded px-2 py-1 wrap-anywhere hover:bg-hover focus-within:bg-hover pointer-coarse:min-h-11"
+              >
+                <input
+                  type="checkbox"
+                  className="size-3.5 shrink-0 accent-neutral-700 dark:accent-neutral-300"
+                  checked={settings.visible.includes(id)}
+                  onChange={e =>
+                    change({
+                      ...settings,
+                      visible: e.target.checked ? [...settings.visible, id] : settings.visible.filter(c => c !== id),
+                    })
+                  }
+                />
+                {layout.catalog.get(id)!.label}
+              </label>
+            ))}
+          </div>
+          <div className="grid gap-0.5 border-t border-line pt-1">
+            <span className="px-2 py-0.5 text-muted">
+              {controller.overridden ? "Project settings" : "Global settings"}
+            </span>
+            <button type="button" className={actionClass} onClick={controller.saveGlobal}>
               Save as global defaults
             </button>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={!controller.overridden}
-              onClick={controller.useGlobal}
-            >
-              Use global settings
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => {
-                setOpen(false)
-                trigger.current?.focus()
-              }}
-            >
-              Close
-            </button>
+            {controller.overridden && (
+              <button type="button" className={actionClass} onClick={controller.useGlobal}>
+                Use global settings
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -266,20 +276,21 @@ export function ColumnsButton() {
   )
 }
 
-export function ColumnHeading({ id, width, fit }: { id: ColumnId; width: number; fit: () => number }) {
-  const { settings, change, layout, move } = useColumns()
-  const start = useRef<{ x: number; width: number; value: number } | null>(null)
+export function ColumnHeading({
+  id,
+  width,
+  fit,
+  moving,
+  pick,
+}: {
+  id: ColumnId
+  width: number
+  fit: () => number
+  moving: ColumnId | null
+  pick: (id: ColumnId | null) => void
+}) {
+  const { layout, move } = useColumns()
   const label = layout.catalog.get(id)!.label
-  const resize = (n: number) => change({ ...settings, widths: { ...settings.widths, [id]: clampWidth(n) } })
-  const resetPreview = (target: HTMLElement) =>
-    writeColumnWidths(target.closest<HTMLDivElement>("[data-compact]"), layout.widths)
-  const finishDrag = (event: ReactPointerEvent<HTMLElement>) => {
-    const drag = start.current
-    start.current = null
-    if (!drag) return
-    if (drag.value !== drag.width) resize(drag.value)
-    else resetPreview(event.currentTarget)
-  }
   return (
     <span
       className="relative flex h-full items-center"
@@ -291,54 +302,113 @@ export function ColumnHeading({ id, width, fit }: { id: ColumnId; width: number;
         if (layout.columns.includes(from)) move(from, id)
       }}
     >
-      <span draggable onDragStart={e => e.dataTransfer.setData("text/scorcio-column", id)} className="cursor-grab pr-2">
-        {label}
-      </span>
-      <span
-        role="separator"
-        aria-label={`Resize ${label}`}
-        title="Drag to resize; double-click or Enter to fit; arrow keys to resize; Home to reset"
-        aria-orientation="vertical"
-        aria-valuemin={40}
-        aria-valuemax={640}
-        aria-valuenow={width}
-        tabIndex={0}
-        className="absolute inset-y-0 right-0 z-10 w-2 pointer-coarse:w-4 cursor-col-resize touch-none border-r border-line hover:bg-hover focus-visible:bg-hover"
-        onDoubleClick={() => resize(fit())}
-        onPointerDown={e => {
-          if (e.button !== 0) return
-          e.preventDefault()
-          e.currentTarget.setPointerCapture(e.pointerId)
-          start.current = { x: e.clientX, width, value: width }
+      <button
+        type="button"
+        draggable
+        aria-pressed={moving === id}
+        aria-label={`Move ${label}`}
+        title="Drag to reorder, tap two headings or use Alt + Left or Right"
+        aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+        onDragStart={e => {
+          pick(null)
+          e.dataTransfer.setData("text/scorcio-column", id)
         }}
-        onPointerMove={e => {
-          if (start.current) {
-            start.current.value = clampWidth(start.current.width + e.clientX - start.current.x)
-            const value = start.current.value
-            writeColumnWidths(
-              e.currentTarget.closest<HTMLDivElement>("[data-compact]"),
-              layout.widths.map((w, index) => (layout.columns[index] === id ? value : w)),
-            )
-          }
+        onClick={() => {
+          if (moving && moving !== id) move(moving, id)
+          pick(moving ? null : id)
         }}
-        onPointerUp={finishDrag}
-        onPointerCancel={event => {
-          start.current = null
-          resetPreview(event.currentTarget)
-        }}
-        onLostPointerCapture={finishDrag}
         onKeyDown={e => {
-          if (["ArrowLeft", "ArrowRight", "Home", "Enter"].includes(e.key)) {
-            e.preventDefault()
-            if (e.key === "Home") {
-              const widths = { ...settings.widths }
-              delete widths[id]
-              change({ ...settings, widths })
-            } else resize(e.key === "Enter" ? fit() : width + (e.key === "ArrowLeft" ? -16 : 16))
-          }
+          if (!e.altKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return
+          e.preventDefault()
+          e.stopPropagation()
+          pick(null)
+          const target = layout.columns[layout.columns.indexOf(id) + (e.key === "ArrowLeft" ? -1 : 1)]
+          if (target) move(id, target)
         }}
-      />
+        className="h-full min-w-0 cursor-grab rounded pr-1 text-left wrap-anywhere hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-pressed:bg-selected"
+      >
+        {label}
+      </button>
+      <Divider id={id} width={width} fit={fit} />
     </span>
+  )
+}
+
+/** Task and detail dividers share pointer capture, cancellation and keyboard behavior. */
+export function Divider({ id, width, fit }: { id?: ColumnId; width: number; fit?: () => number }) {
+  const { settings, change, layout } = useColumns()
+  const start = useRef<{ x: number; width: number; value: number } | null>(null)
+  const label = id ? layout.catalog.get(id)!.label : "Task"
+  const clamp = (n: number) => (id ? clampWidth(n) : Math.round(Math.max(140, Math.min(layout.maxName, n))))
+  function resize(value?: number) {
+    if (!id) return change({ ...settings, taskWidth: value })
+    const widths = { ...settings.widths }
+    if (value === undefined) delete widths[id]
+    else widths[id] = value
+    change({ ...settings, widths })
+  }
+  function preview(target: HTMLElement, value?: number) {
+    const table = target.closest<HTMLDivElement>("[data-compact]")
+    if (!table) return
+    if (!id) {
+      table.dataset.pinned = String(value !== undefined || layout.pinned)
+      table.style.setProperty("--name-width", `${value ?? layout.nameWidth}px`)
+    } else
+      writeColumnWidths(
+        table,
+        layout.widths.map((w, index) => (layout.columns[index] === id ? (value ?? w) : w)),
+      )
+  }
+  function finish(event: ReactPointerEvent<HTMLElement>) {
+    const drag = start.current
+    start.current = null
+    if (!drag) return
+    preview(event.currentTarget)
+    if (drag.value !== drag.width) resize(drag.value)
+  }
+  const activate = () => resize(fit ? clamp(fit()) : undefined)
+  return (
+    <span
+      role="separator"
+      aria-label={`Resize ${label}`}
+      title={
+        id
+          ? "Drag or use arrow keys to resize. Double-click or Enter to fit. Home for default width."
+          : "Drag or use arrow keys to resize. Double-click, Enter or Home for automatic width."
+      }
+      aria-orientation="vertical"
+      aria-valuemin={id ? 40 : 140}
+      aria-valuemax={id ? 640 : layout.maxName}
+      aria-valuenow={width}
+      tabIndex={0}
+      className="absolute inset-y-0 right-0 z-10 w-2 pointer-coarse:w-4 cursor-col-resize touch-none border-r border-line hover:bg-hover focus-visible:bg-hover"
+      onDoubleClick={activate}
+      onPointerDown={e => {
+        if (e.button !== 0 || e.isPrimary === false) return
+        e.preventDefault()
+        e.currentTarget.setPointerCapture(e.pointerId)
+        start.current = { x: e.clientX, width, value: width }
+      }}
+      onPointerMove={e => {
+        const drag = start.current
+        if (!drag) return
+        drag.value = clamp(drag.width + e.clientX - drag.x)
+        preview(e.currentTarget, drag.value)
+      }}
+      onPointerUp={finish}
+      onPointerCancel={e => {
+        start.current = null
+        preview(e.currentTarget)
+      }}
+      onLostPointerCapture={finish}
+      onKeyDown={e => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "Enter"].includes(e.key)) return
+        e.preventDefault()
+        if (e.key === "Home") resize()
+        else if (e.key === "Enter") activate()
+        else resize(clamp(width + (e.key === "ArrowLeft" ? -16 : 16)))
+      }}
+    />
   )
 }
 

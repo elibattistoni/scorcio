@@ -10,17 +10,20 @@
   align-items: stretch;
   background: var(--page);
 }
-.header {
+.headings {
   position: sticky;
   top: 0;
   z-index: 3;
+}
+.header {
   overflow: hidden;
   font-weight: 500;
   color: var(--muted);
   border-bottom: 1px solid var(--line);
 }
 .header .task {
-  padding: 0 0.25rem 0 0.5rem;
+  position: relative;
+  padding: 0 0.75rem 0 2.25rem;
   min-height: 2.25rem;
 }
 .scroll {
@@ -152,24 +155,24 @@
 .dependencies svg {
   display: none;
 }
-/* Pin the name whenever the fields would leave less than 144px for it. */
-.table[data-compact="true"] .track {
+/* Manual sizing and narrow screens share a pinned, wrapping task name. */
+.table[data-pinned="true"] .track {
   width: calc(var(--name-width) + var(--fields-width));
 }
-.table[data-compact="true"] .scroll {
+.table[data-pinned="true"] .scroll {
   scroll-snap-type: x proximity;
 }
-.table[data-compact="true"] .row .fields > * {
+.table[data-pinned="true"] .row .fields > * {
   scroll-margin-left: var(--name-width);
   scroll-snap-align: start;
 }
-.table[data-compact="true"] .fields :is(button, a, [tabindex]) {
+.table[data-pinned="true"] .fields :is(button, a, [tabindex]) {
   scroll-margin-left: var(--name-width);
 }
-.table[data-compact="true"] :is(.identity, .identity a) {
+.table[data-pinned="true"] :is(.identity, .identity a) {
   flex: 1;
 }
-.table[data-compact="true"] .task {
+.table[data-pinned="true"] .task {
   flex: 0 0 var(--name-width);
   min-width: 0;
   position: sticky;
@@ -177,19 +180,26 @@
   z-index: 1;
   box-shadow: 1px 0 var(--line);
 }
-.table[data-compact="true"] .identity {
+.table[data-pinned="true"] .identity {
   position: static;
   white-space: normal;
   overflow-wrap: anywhere;
   min-width: 0;
   padding-inline: 0.25rem 0.5rem;
 }
-.table[data-compact="true"] .fields {
+.table[data-pinned="true"] .fields {
+  flex-grow: 1;
+  min-width: var(--fields-width);
   position: static;
   box-shadow: none;
 }
 .table[data-compact="true"] .fields > * {
   padding-inline: 0.5rem;
+}
+@media (pointer: coarse) {
+  .header .task {
+    min-height: 2.75rem;
+  }
 }
 @container list (width < 48rem) {
   .filters {

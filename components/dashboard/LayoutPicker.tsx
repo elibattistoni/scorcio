@@ -11,7 +11,7 @@ interface Props {
 }
 
 const control =
-  "min-h-9 pointer-coarse:min-h-11 rounded border border-line bg-card px-2 focus-visible:ring-2 focus-visible:ring-blue-500"
+  "min-h-7 pointer-coarse:min-h-11 rounded-md border border-line bg-card px-2 focus-visible:ring-2 focus-visible:ring-blue-500"
 const button = control + " enabled:hover:bg-hover disabled:opacity-50"
 
 export function LayoutPicker({ layouts, saveLayouts, settings, apply }: Props) {
@@ -33,7 +33,7 @@ export function LayoutPicker({ layouts, saveLayouts, settings, apply }: Props) {
   }
 
   return (
-    <div className="mb-2 grid gap-2 border-b border-line pb-3 text-sm wrap-anywhere">
+    <div className="grid gap-1 border-b border-line pb-1.5 text-xs wrap-anywhere">
       <div className="flex gap-2">
         <select
           ref={picker}
@@ -72,10 +72,10 @@ export function LayoutPicker({ layouts, saveLayouts, settings, apply }: Props) {
         </button>
       </div>
       {!action || (action !== "save" && !custom) ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1">
           <button
             type="button"
-            className={button}
+            className="rounded px-1 py-1 text-link hover:bg-hover pointer-coarse:min-h-11"
             onClick={() => {
               setDraft("")
               setMessage("")

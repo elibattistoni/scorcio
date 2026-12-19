@@ -27,6 +27,7 @@ function isColumnId(id: unknown): id is ColumnId {
   return typeof id === "string" && (COLUMNS.some(c => c.id === id) || /^field:[a-z_]+:[\w.!~*'()%-]{1,384}$/.test(id))
 }
 export interface ColumnSettings {
+  taskWidth?: number
   order: ColumnId[]
   visible: ColumnId[]
   widths: Partial<Record<ColumnId, number>>
@@ -48,6 +49,9 @@ export function normalizeColumns(value: unknown): ColumnSettings {
     if (isColumnId(id) && typeof w === "number" && Number.isFinite(w)) widths[id] = clampWidth(w)
   }
   return {
+    ...(typeof v.taskWidth === "number" && Number.isFinite(v.taskWidth)
+      ? { taskWidth: Math.max(140, Math.round(v.taskWidth)) }
+      : {}),
     order: [...order, ...DEFAULT_COLUMNS.order.filter(id => !order.includes(id))],
     visible: Array.isArray(v.visible) ? ids(v.visible) : DEFAULT_COLUMNS.visible,
     widths,
@@ -61,6 +65,7 @@ function starter(name: string, visible: BuiltinId[]): NamedLayout {
   return { name, settings: { ...DEFAULT_COLUMNS, visible } }
 }
 export const STARTERS = [
+  { name: "Standard", settings: DEFAULT_COLUMNS },
   starter("Compact", ["due", "priority"]),
   starter("Development", ["type", "dependencies", "priority", "release", "branch", "prLink"]),
   starter("Time tracking", ["spent", "start", "completed", "estimate"]),
@@ -141,6 +146,12 @@ export function columnLayout(settings: ColumnSettings, available: number, fields
   const columns = order.filter(id => visible.has(id))
   const widths = columns.map(id => settings.widths[id] ?? (compact ? 120 : desktopWidth(id)))
   const total = widths.reduce((a, b) => a + b, 44)
-  const nameWidth = Math.max(140, available - Math.min(total, available < 432 ? 120 : available < 560 ? 240 : 360))
-  return { compact, order, columns, widths, nameWidth, catalog }
+  // Clamp only the displayed width. A narrow window must not overwrite a wider saved preference.
+  const maxName = Math.max(140, Math.floor(available) - (columns.length ? 104 : 44))
+  const auto = compact
+    ? Math.max(140, available - Math.min(total, available < 432 ? 120 : available < 560 ? 240 : 360))
+    : available - total
+  const nameWidth = settings.taskWidth === undefined ? Math.round(auto) : Math.min(maxName, settings.taskWidth)
+  const pinned = compact || settings.taskWidth !== undefined
+  return { compact, pinned, order, columns, widths, nameWidth, maxName, catalog }
 }

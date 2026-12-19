@@ -10,13 +10,15 @@ import { DependencyBadge, PriorityFlag, STATUS_STYLE, TypeIcon } from "./TaskBit
 import { TaskLink, useTaskHref } from "./TaskLink"
 import styles from "./TaskList.module.css"
 
-import { ColumnCells, ColumnHeading, useColumns, writeColumnWidths } from "./ListColumns"
+import { ColumnCells, ColumnHeading, ColumnsButton, Divider, useColumns, writeColumnWidths } from "./ListColumns"
 
 /** Keep the sticky header outside the horizontal scroll area so the page still scrolls vertically. */
 export function ListTable({ children }: { children: ReactNode }) {
-  const { layout } = useColumns()
+  const { layout, settings, change } = useColumns()
   const root = useRef<HTMLDivElement>(null)
-  const { compact, columns, widths, nameWidth } = layout
+  const { compact, pinned, columns, widths, nameWidth } = layout
+  const [picked, setPicked] = useState<(typeof columns)[number] | null>(null)
+  const moving = picked && columns.includes(picked) ? picked : null
   useLayoutEffect(() => {
     writeColumnWidths(root.current, widths)
     root.current?.style.setProperty("--name-width", `${nameWidth}px`)
@@ -49,88 +51,129 @@ export function ListTable({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div ref={root} className={styles.table} data-compact={compact}>
+    <div ref={root} className={styles.table} data-compact={compact} data-pinned={pinned}>
       <div
-        ref={header}
-        data-testid="list-header"
-        className={styles.header}
-        onFocus={event => {
-          const target = event.target as HTMLElement
-          if (!target.closest("[data-column]")) return
-          // Focus can scroll an overflow:hidden header independently of the rows.
-          // Wait for that browser scroll, then reveal the control in the shared viewport.
-          requestAnimationFrame(() => {
-            if (document.activeElement !== target || !header.current || !rows.current) return
-            const viewport = rows.current
-            viewport.scrollLeft = header.current.scrollLeft
-            const left = header.current.getBoundingClientRect().left + (compact ? nameWidth : 0)
-            const right = header.current.getBoundingClientRect().right
-            const rect = target.getBoundingClientRect()
-            if (rect.left < left) viewport.scrollLeft -= left - rect.left
-            else if (rect.right > right) viewport.scrollLeft += rect.right - right
-            header.current.scrollLeft = viewport.scrollLeft
-          })
+        className={styles.headings}
+        onKeyDown={e => {
+          if (e.key === "Escape" && moving) {
+            e.stopPropagation()
+            setPicked(null)
+          }
         }}
       >
-        <div className={styles.task}>
-          <span>Task</span>
-          {overflow && (
-            <span className="ml-auto flex text-muted">
-              {[-1, 1].map(direction => (
-                <button
-                  key={direction}
-                  type="button"
-                  aria-label={direction < 0 ? "Scroll list left" : "Scroll list right"}
-                  onClick={() => pan(direction)}
-                  className="grid size-7 place-items-center rounded hover:bg-hover pointer-coarse:size-11"
-                >
-                  <svg
-                    aria-hidden
-                    viewBox="0 0 16 16"
-                    className={`size-4 ${direction < 0 ? "rotate-180" : ""}`}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
+        <ColumnsButton cancelMove={() => setPicked(null)} />
+        <div
+          ref={header}
+          data-testid="list-header"
+          className={styles.header}
+          onFocus={event => {
+            const target = event.target as HTMLElement
+            if (!target.closest("[data-column]")) return
+            // Focus can scroll an overflow:hidden header independently of the rows.
+            // Wait for that browser scroll, then reveal the control in the shared viewport.
+            requestAnimationFrame(() => {
+              if (document.activeElement !== target || !header.current || !rows.current) return
+              const viewport = rows.current
+              viewport.scrollLeft = header.current.scrollLeft
+              const left = header.current.getBoundingClientRect().left + (pinned ? nameWidth : 0)
+              const right = header.current.getBoundingClientRect().right
+              const rect = target.getBoundingClientRect()
+              if (rect.left < left) viewport.scrollLeft -= left - rect.left
+              else if (rect.right > right) viewport.scrollLeft += rect.right - right
+              header.current.scrollLeft = viewport.scrollLeft
+            })
+          }}
+        >
+          <div className={styles.task}>
+            {settings.taskWidth === undefined ? (
+              <span>Task</span>
+            ) : (
+              <button
+                type="button"
+                className="rounded hover:bg-hover pointer-coarse:min-h-11"
+                aria-label="Use automatic Task width"
+                title="Use automatic Task width"
+                onClick={() => change({ ...settings, taskWidth: undefined })}
+              >
+                Task
+              </button>
+            )}
+            <Divider width={nameWidth} />
+            {overflow && (
+              <span className="ml-auto flex text-muted">
+                {[-1, 1].map(direction => (
+                  <button
+                    key={direction}
+                    type="button"
+                    aria-label={direction < 0 ? "Scroll list left" : "Scroll list right"}
+                    onClick={() => pan(direction)}
+                    className="grid h-7 w-7 place-items-center rounded hover:bg-hover pointer-coarse:h-11 pointer-coarse:w-8"
                   >
-                    <path d="m6 3 5 5-5 5" />
-                  </svg>
-                </button>
-              ))}
-            </span>
-          )}
-        </div>
-        <div className={styles.fields}>
-          {columns.map((id, index) => (
-            <ColumnHeading
-              key={id}
-              id={id}
-              width={widths[index]}
-              fit={() => {
-                const cells = root.current?.querySelectorAll<HTMLElement>(`[data-column="${id}"]`)
-                let width = 40
-                cells?.forEach(cell => {
-                  const clone = cell.cloneNode(true) as HTMLElement
-                  Object.assign(clone.style, {
-                    position: "fixed",
-                    visibility: "hidden",
-                    width: "max-content",
-                    maxWidth: "none",
-                    whiteSpace: "nowrap",
-                    left: "0",
-                    top: "0",
+                    <svg
+                      aria-hidden
+                      viewBox="0 0 16 16"
+                      className={`size-4 ${direction < 0 ? "rotate-180" : ""}`}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                    >
+                      <path d="m6 3 5 5-5 5" />
+                    </svg>
+                  </button>
+                ))}
+              </span>
+            )}
+          </div>
+          <div className={styles.fields}>
+            {columns.map((id, index) => (
+              <ColumnHeading
+                key={id}
+                id={id}
+                width={widths[index]}
+                moving={moving}
+                pick={setPicked}
+                fit={() => {
+                  const cells = root.current?.querySelectorAll<HTMLElement>(`[data-column="${id}"]`)
+                  let width = 40
+                  cells?.forEach(cell => {
+                    const clone = cell.cloneNode(true) as HTMLElement
+                    Object.assign(clone.style, {
+                      position: "fixed",
+                      visibility: "hidden",
+                      width: "max-content",
+                      maxWidth: "none",
+                      whiteSpace: "nowrap",
+                      left: "0",
+                      top: "0",
+                    })
+                    clone.querySelectorAll(".sr-only, [role=separator]").forEach(node => node.remove())
+                    // Keep the clone out of the last-child rule reserved for the copy action.
+                    cell.before(clone)
+                    width = Math.max(width, clone.getBoundingClientRect().width + 24)
+                    clone.remove()
                   })
-                  clone.querySelectorAll(".sr-only, [role=separator]").forEach(node => node.remove())
-                  // Keep the clone out of the last-child rule reserved for the copy action.
-                  cell.before(clone)
-                  width = Math.max(width, clone.getBoundingClientRect().width + 24)
-                  clone.remove()
-                })
-                return width
-              }}
-            />
-          ))}
-          <span />
+                  return width
+                }}
+              />
+            ))}
+            <span />
+          </div>
         </div>
+        {moving && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 border-b border-line bg-sidebar px-2 text-xs"
+          >
+            <span className="wrap-anywhere">Move {layout.catalog.get(moving)?.label} · Choose another heading</span>
+            <button
+              type="button"
+              onClick={() => setPicked(null)}
+              className="rounded px-2 py-2 hover:bg-hover pointer-coarse:min-h-11"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
       </div>
       <div
         ref={rows}
