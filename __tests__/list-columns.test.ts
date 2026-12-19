@@ -1,6 +1,19 @@
 import { COLUMNS, DEFAULT_COLUMNS, columnLayout, normalizeColumns, readColumns } from "@/lib/data/list-columns"
 
 describe("local List settings", () => {
+  it("fits the default headings and touch dividers at the desktop threshold without overriding saved widths", () => {
+    const layout = columnLayout(DEFAULT_COLUMNS, 704)
+    expect(layout.compact).toBe(false)
+    expect(layout.nameWidth).toBe(144)
+    expect(columnLayout(DEFAULT_COLUMNS, 703).compact).toBe(true)
+    const custom = { ...DEFAULT_COLUMNS, widths: { dependencies: 80, priority: 48 } }
+    for (const available of [390, 704, 1120]) {
+      const { columns, widths } = columnLayout(custom, available)
+      expect(widths[columns.indexOf("dependencies")]).toBe(80)
+      expect(widths[columns.indexOf("priority")]).toBe(48)
+    }
+  })
+
   it("keeps unavailable fields dormant and restores choices by ID after a rename", () => {
     const id = "field:number:a%25" as const
     const saved = normalizeColumns({ order: [id], visible: [id, "due"], widths: { [id]: 212 } })

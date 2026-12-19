@@ -341,7 +341,7 @@ export function ColumnHeading({
           const target = layout.columns[layout.columns.indexOf(id) + (e.key === "ArrowLeft" ? -1 : 1)]
           if (target) move(id, target)
         }}
-        className="h-full min-w-0 cursor-grab overflow-hidden rounded text-left text-ellipsis wrap-normal hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-pressed:bg-selected"
+        className="h-full min-w-0 flex-1 cursor-grab overflow-hidden rounded py-1 text-left text-ellipsis wrap-normal hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-pressed:bg-selected"
       >
         {label}
       </button>
@@ -418,7 +418,7 @@ export function Divider({ id, width, fit }: { id?: ColumnId; width: number; fit?
       aria-valuemax={id ? 640 : layout.maxName}
       aria-valuenow={width}
       tabIndex={0}
-      className="absolute inset-y-0 right-0 z-10 w-2 pointer-coarse:w-4 cursor-col-resize touch-none border-r border-line hover:bg-hover focus-visible:bg-hover"
+      className={`${id ? "shrink-0 self-stretch" : "absolute inset-y-0 right-0 z-10"} w-2 pointer-coarse:w-4 cursor-col-resize touch-none border-r border-line hover:bg-hover focus-visible:bg-hover`}
       onDoubleClick={activate}
       onPointerDown={e => {
         if (e.button !== 0 || e.isPrimary === false) return

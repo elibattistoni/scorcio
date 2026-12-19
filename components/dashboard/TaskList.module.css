@@ -99,9 +99,6 @@
   padding: 0.25rem;
   overflow-wrap: anywhere;
 }
-.header .fields > [data-column] {
-  padding-inline: 0.1875rem;
-}
 .fields > button {
   text-align: left;
   min-height: 2rem;
@@ -196,8 +193,18 @@
   position: static;
   box-shadow: none;
 }
-.table[data-compact="true"] .fields > * {
+.table[data-compact="true"] .row .fields > * {
   padding-inline: 0.5rem;
+}
+/* The heading and its full-height divider occupy separate flex items, including on touch screens. */
+.header .fields > [data-column] {
+  padding: 0 0 0 0.125rem;
+}
+@container list (width < 50rem) {
+  /* Keep Yesterday and Tomorrow readable alongside the narrow heading defaults. */
+  .table[data-compact="false"] .row .fields > div:has(time) {
+    padding-inline: 0.125rem;
+  }
 }
 @media (pointer: coarse) {
   .header .task {

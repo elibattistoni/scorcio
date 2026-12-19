@@ -9,7 +9,7 @@ export const COLUMNS = [
   { id: "created", label: "Created", width: 76 },
   { id: "start", label: "Started", width: 76 },
   { id: "completed", label: "Done", width: 76 },
-  { id: "priority", label: "Priority", width: 56 },
+  { id: "priority", label: "Priority", width: 64 },
   { id: "release", label: "Release", width: 100 },
   { id: "tags", label: "Tags", width: 120 },
   { id: "lastEdited", label: "Last edited", width: 100 },
@@ -125,15 +125,16 @@ export function columnLayout(settings: ColumnSettings, available: number, fields
   const active = settings.order.filter(id => catalog.has(id))
   for (const id of catalog.keys()) if (!active.includes(id)) active.push(id)
   const visible = new Set(settings.visible)
+  // The eight defaults share 516px at 704px, leaving Task 144px and Copy 44px.
+  // Allow for the 16px touch divider even beside the longest single-word headings.
   const narrowWidths: Partial<Record<ColumnId, number>> = {
-    type: 40,
-    dependencies: 92,
-    spent: 60,
-    due: 64,
-    created: 64,
-    start: 64,
-    completed: 64,
-    priority: 52,
+    dependencies: 102,
+    spent: 52,
+    due: 62,
+    created: 66,
+    start: 62,
+    completed: 62,
+    priority: 62,
   }
   const desktopWidth = (id: ColumnId) =>
     settings.widths[id] ?? (available < 800 ? narrowWidths[id] : undefined) ?? catalog.get(id)!.width
