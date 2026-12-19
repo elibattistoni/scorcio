@@ -145,8 +145,8 @@ export function DataProvider({
       async signal => {
         const startedAt = Date.now()
         try {
-          const { check, projects, tasks, docs } = await source.loadWorkspace(signal, scope)
-          const workspace = { projects, tasks, docs }
+          const { check, projects, tasks, docs, taskFields } = await source.loadWorkspace(signal, scope)
+          const workspace = { projects, tasks, docs, taskFields }
           // Stopped meanwhile (another source, Try again, unmount): a source that ignores the signal
           // must not replace what the newer polling shows.
           if (signal.aborted) return

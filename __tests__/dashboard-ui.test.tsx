@@ -61,6 +61,66 @@ afterEach(() => {
 })
 
 describe("TaskList", () => {
+  it("saves a named snapshot, switches, reopens and manages it without changing other projects", async () => {
+    const button = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }))
+    const choose = (value: string) => fireEvent.change(screen.getByLabelText("List layout"), { target: { value } })
+    const nameLayout = (value: string) => fireEvent.change(screen.getByLabelText("Layout name"), { target: { value } })
+    const open = async (id: string) => {
+      const view = renderWithData(<TaskList projectId={id} />)
+      await screen.findByTestId("list-header")
+      button("Columns")
+      return view
+    }
+    const garden = await open("garden")
+    const field = () => screen.getByRole("separator", { name: "Resize Work area" })
+    expect(screen.getByLabelText("Work area")).not.toBeChecked()
+    fireEvent.click(screen.getByLabelText("Work area"))
+    expect(screen.getAllByText("Greenhouse").length).toBeGreaterThan(0)
+    button("Close columns")
+    button("Move Work area")
+    button("Move Type")
+    const task = () => screen.getByRole("separator", { name: "Resize Task" })
+    fireEvent.keyDown(task(), { key: "ArrowLeft" })
+    const savedWidth = task().getAttribute("aria-valuenow")
+    fireEvent.keyDown(field(), { key: "ArrowRight" })
+    button("Columns")
+    button("Save current layout")
+    nameLayout("compact")
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+    nameLayout("Field  day")
+    button("Save")
+    choose("Compact")
+    button("Apply")
+    expect(screen.getByLabelText("Work area")).not.toBeChecked()
+    garden.unmount()
+    const other = await open("homelab")
+    expect(screen.getByLabelText("Type")).toBeChecked()
+    choose("Field  day")
+    button("Apply")
+    expect(field()).toHaveAttribute("aria-valuenow", "156")
+    expect(task().getAttribute("aria-valuenow")).toBe(savedWidth)
+    expect(
+      within(screen.getByTestId("list-header")).getAllByRole("button", { name: /^Move / })[0],
+    ).toHaveAccessibleName("Move Work area")
+    button("Rename")
+    nameLayout("Studio")
+    button("Save")
+    other.unmount()
+    const reopened = await open("homelab")
+    expect(field()).toHaveAttribute("aria-valuenow", "156")
+    choose("Studio")
+    button("Remove")
+    button("Confirm removal")
+    expect(screen.queryByRole("option", { name: "Studio" })).toBeNull()
+    expect(field()).toHaveAttribute("aria-valuenow", "156")
+    button(/^Follow the default/)
+    expect(screen.getByLabelText("Work area")).not.toBeChecked()
+    reopened.unmount()
+    await open("garden")
+    expect(screen.getByLabelText("Type")).not.toBeChecked()
+    expect(screen.getByLabelText("Due")).toBeChecked()
+  }, 15000)
+
   it("keeps session preferences and the failure notice across remounts and unrelated storage events", async () => {
     const write = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("Quota", "QuotaExceededError")
@@ -84,9 +144,123 @@ describe("TaskList", () => {
     expect(screen.getByText(/browser storage is unavailable/)).toBeInTheDocument()
     write.mockRestore()
     // A successful retry with identical settings must clear the shared failure notice too.
-    fireEvent.click(screen.getByRole("button", { name: "Reset Due width" }))
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize Due" }), { key: "Home" })
     expect(screen.queryByText(/browser storage is unavailable/)).not.toBeInTheDocument()
     expect(screen.getByRole("checkbox", { name: "Tags" })).toBeChecked()
+  })
+
+  it("keeps the chooser in the header and moves visible fields with the keyboard or two taps", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const header = within(await screen.findByTestId("list-header"))
+    const trigger = screen.getByRole("button", { name: "Columns" })
+    expect(trigger.querySelector("svg")).toBeInTheDocument()
+    expect(screen.getByRole("toolbar")).not.toContainElement(trigger)
+    fireEvent.focus(trigger)
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Columns")
+    fireEvent.keyDown(trigger, { key: "Escape" })
+    expect(screen.queryByRole("tooltip")).toBeNull()
+    fireEvent.click(trigger)
+    const panel = within(screen.getByRole("region", { name: "List columns" }))
+    expect(panel.queryByRole("button", { name: /earlier|later/i })).toBeNull()
+    expect(panel.getByRole("button", { name: "Reset to Standard" })).toBeDisabled()
+    fireEvent.keyDown(trigger, { key: "Escape" })
+    expect(trigger).toHaveFocus()
+    expect(screen.queryByRole("tooltip")).toBeNull()
+    fireEvent.mouseEnter(trigger)
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Columns")
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("tooltip")).toBeNull()
+    const type = header.getByRole("button", { name: "Move Type" })
+    fireEvent.keyDown(type, { key: "ArrowRight", altKey: true })
+    const first = () => header.getAllByRole("button", { name: /^Move / })[0]
+    expect(first()).toHaveAccessibleName("Move Dependencies")
+    fireEvent.click(type)
+    fireEvent.keyDown(type, { key: "Escape" })
+    expect(type).toHaveAttribute("aria-pressed", "false")
+    fireEvent.click(type)
+    fireEvent.click(first())
+    expect(first()).toBe(type)
+  })
+
+  it("moves by pointer without native drag, ignores the following click and cancels with Escape", async () => {
+    const previous = window.PointerEvent
+    const capture = HTMLElement.prototype.setPointerCapture
+    const hit = document.elementFromPoint
+    Object.defineProperty(window, "PointerEvent", { configurable: true, value: MouseEvent })
+    HTMLElement.prototype.setPointerCapture = jest.fn()
+    try {
+      renderWithData(<TaskList projectId="garden" />)
+      const header = within(await screen.findByTestId("list-header"))
+      const type = header.getByRole("button", { name: "Move Type" })
+      const dependencies = header.getByRole("button", { name: "Move Dependencies" })
+      const first = () => header.getAllByRole("button", { name: /^Move / })[0]
+      expect(type.draggable).toBe(false)
+      expect(header.queryByRole("button", { name: /Scroll list/ })).toBeNull()
+      document.elementFromPoint = () => dependencies
+      for (const cancel of [true, false]) {
+        fireEvent.pointerDown(type, { button: 0, clientX: 20 })
+        fireEvent.pointerMove(type, { clientX: 80 })
+        expect(dependencies.parentElement).toHaveAttribute("data-destination")
+        if (cancel) fireEvent.keyDown(type, { key: "Escape" })
+        fireEvent.pointerUp(type, { clientX: 80 })
+        fireEvent.click(type, { detail: 1 })
+        expect(first()).toBe(cancel ? type : dependencies)
+        expect(type).toHaveAttribute("aria-pressed", "false")
+        expect(dependencies.parentElement).not.toHaveAttribute("data-destination")
+      }
+    } finally {
+      Object.defineProperty(window, "PointerEvent", { configurable: true, value: previous })
+      HTMLElement.prototype.setPointerCapture = capture
+      document.elementFromPoint = hit
+    }
+  })
+
+  it("identifies the active layout, resets this project only and explains local storage", async () => {
+    const view = renderWithData(<TaskList projectId="garden" />)
+    await screen.findByTestId("list-header")
+    const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }))
+    click("Columns")
+    const picker = screen.getByLabelText("List layout")
+    expect(picker).toHaveValue("Standard")
+    expect(screen.getByText(/copies you can use across projects in this browser/)).toBeVisible()
+    fireEvent.click(screen.getByLabelText("Branch"))
+    expect(picker).toHaveDisplayValue("Custom")
+    click(/^Set as default/)
+    fireEvent.change(picker, { target: { value: "Compact" } })
+    expect(screen.getByText(/Current layout/)).toHaveTextContent("Custom")
+    click("Apply")
+    expect(picker).toHaveValue("Compact")
+    click("Reset to Standard")
+    expect(picker).toHaveValue("Standard")
+    expect(screen.getByLabelText("Branch")).not.toBeChecked()
+    expect(screen.getByLabelText("Type")).toBeChecked()
+    view.unmount()
+    renderWithData(<TaskList projectId="homelab" />)
+    await screen.findByTestId("list-header")
+    click("Columns")
+    expect(screen.getByLabelText("Branch")).toBeChecked()
+  })
+
+  it("saves Task width globally and restores automatic sizing independently per project", async () => {
+    const first = renderWithData(<TaskList projectId="garden" />)
+    const divider = () => screen.getByRole("separator", { name: "Resize Task" })
+    await screen.findByTestId("list-header")
+    const auto = Number(divider().getAttribute("aria-valuenow"))
+    fireEvent.keyDown(divider(), { key: "ArrowLeft" })
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Set as default/ }))
+    first.unmount()
+    const other = renderWithData(<TaskList projectId="homelab" />)
+    await screen.findByTestId("list-header")
+    expect(divider()).toHaveAttribute("aria-valuenow", String(auto - 16))
+    fireEvent.doubleClick(divider())
+    expect(divider()).toHaveAttribute("aria-valuenow", String(auto))
+    other.unmount()
+    renderWithData(<TaskList projectId="garden" />)
+    await screen.findByTestId("list-header")
+    expect(divider()).toHaveAttribute("aria-valuenow", String(auto - 16))
+    fireEvent.keyDown(divider(), { key: "Home" })
+    expect(divider()).toHaveAttribute("aria-valuenow", String(auto))
   })
 
   it("previews a pointer drag, saves once on completion and rolls back cancellation", async () => {
@@ -99,7 +273,26 @@ describe("TaskList", () => {
       await screen.findByTestId("list-header")
       const separator = screen.getByRole("separator", { name: "Resize Due" })
       const table = separator.closest("[data-compact]") as HTMLElement
+      const task = screen.getByRole("separator", { name: "Resize Task" })
+      const auto = table.style.getPropertyValue("--name-width")
       const writes = jest.spyOn(Storage.prototype, "setItem")
+      fireEvent.pointerDown(task, { button: 0, clientX: 200 })
+      fireEvent.pointerMove(task, { clientX: 160 })
+      expect(table.style.getPropertyValue("--name-width")).not.toBe(auto)
+      fireEvent.pointerCancel(task)
+      expect(table.style.getPropertyValue("--name-width")).toBe(auto)
+      expect(table.dataset.pinned).toBe("false")
+      for (const handle of [task, separator]) {
+        const original = table.style.cssText
+        fireEvent.pointerDown(handle, { button: 0, clientX: 200 })
+        fireEvent.pointerMove(handle, { clientX: 160 })
+        expect(table.style.cssText).not.toBe(original)
+        fireEvent.keyDown(window, { key: "Escape" })
+        fireEvent.lostPointerCapture(handle)
+        fireEvent.pointerUp(handle)
+        expect(table.style.cssText).toBe(original)
+        expect(writes).not.toHaveBeenCalled()
+      }
       fireEvent.pointerDown(separator, { button: 0, clientX: 100 })
       fireEvent.pointerMove(separator, { clientX: 120 })
       fireEvent.pointerMove(separator, { clientX: 140 })
@@ -128,10 +321,10 @@ describe("TaskList", () => {
     await screen.findByTestId("list-header")
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
     fireEvent.click(screen.getByRole("checkbox", { name: "Branch" }))
-    fireEvent.click(screen.getByRole("button", { name: "Move Branch earlier" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "Move Branch" }), { key: "ArrowLeft", altKey: true })
     fireEvent.keyDown(screen.getByRole("separator", { name: "Resize Due" }), { key: "ArrowRight" })
     expect(screen.getByRole("separator", { name: "Resize Due" })).toHaveAttribute("aria-valuenow", "92")
-    fireEvent.click(screen.getByRole("button", { name: "Save as global defaults" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Set as default/ }))
     fireEvent.click(screen.getByRole("checkbox", { name: "Branch" }))
     view.unmount()
     const other = renderWithData(<TaskList projectId="homelab" />)
@@ -140,11 +333,12 @@ describe("TaskList", () => {
     renderWithData(<TaskList projectId="garden" />)
     expect(within(await screen.findByTestId("list-header")).queryByText("Branch")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
-    fireEvent.click(screen.getByRole("button", { name: "Use global settings" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Follow the default/ }))
     expect(within(screen.getByTestId("list-header")).getByText("Branch")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Reset Due width" }))
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize Due" }), { key: "Home" })
     expect(screen.getByRole("separator", { name: "Resize Due" })).toHaveAttribute("aria-valuenow", "76")
-    fireEvent.click(screen.getByRole("button", { name: "Reset all columns" }))
+    fireEvent.change(screen.getByLabelText("List layout"), { target: { value: "Standard" } })
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }))
     expect(within(screen.getByTestId("list-header")).queryByText("Branch")).not.toBeInTheDocument()
     fireEvent.keyDown(screen.getByRole("region", { name: "List columns" }), { key: "Escape" })
     expect(screen.getByRole("button", { name: "Columns" })).toHaveFocus()
@@ -175,6 +369,75 @@ describe("TaskList", () => {
     expect(within(calendar).queryByTitle(/^Release/)).not.toBeInTheDocument()
     expect(screen.getByText(/^Store the API key/)).toBeInTheDocument()
     expect(screen.queryByText("#security")).not.toBeInTheDocument()
+  })
+
+  it("shows compact PR and related task links, duration estimates and missing relation markers", async () => {
+    const data = await createDemoSource().loadWorkspace()
+    const task = (id: string) => data.tasks.find(t => t.id === id)!
+    task("g1").name = "GP-52 · Prototype"
+    task("g1").estimateHours = 1.75
+    task("g4").name = "T92 — Review"
+    task("g4").blockedBy.push("missing")
+    task("g4").blockedByTruncated = true
+    task("g4").prLink = "javascript:alert(1)"
+    task("g4").estimateHours = 0
+    renderWithData(<TaskList projectId="garden" />, fixedSource(data))
+    await screen.findByTestId("list-header")
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    for (const name of ["PR link", "Estimate", "Blocked by", "Blocking"]) {
+      fireEvent.click(screen.getByRole("checkbox", { name }))
+    }
+    const first = within(screen.getByTestId("row-g1"))
+    const last = within(screen.getByTestId("row-g4"))
+    expect(first.getByRole("link", { name: "PR #14" })).toHaveAttribute("href", task("g1").prLink)
+    expect(first.getByRole("link", { name: /^T92/ })).toHaveAttribute("href", "/?task=g4")
+    expect(last.getByRole("link", { name: /^GP-52/ })).toHaveAttribute("href", "/?task=g1")
+    expect(last.getByText(/Unavailable task/)).toHaveTextContent("(incomplete)")
+    expect(last.queryByText(/javascript/)).toBeNull()
+    expect(first.getByText("1 h 45 min")).toBeInTheDocument()
+    expect(last.getByText("0 min")).toBeInTheDocument()
+  })
+
+  it("uses unnumbered titles for related links and exposes clipped text on hover", async () => {
+    const data = await createDemoSource().loadWorkspace()
+    const task = data.tasks.find(t => t.id === "g1")!
+    task.branch = "feature/seedling-calendar"
+    task.tags = ["learning", "security"]
+    renderWithData(<TaskList projectId="garden" />, fixedSource(data))
+    const row = within(await screen.findByTestId("row-g1"))
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    for (const name of ["Branch", "Tags", "Blocking", "Work area"]) {
+      fireEvent.click(screen.getByRole("checkbox", { name }))
+    }
+    const related = row.getByRole("link", { name: "Rain forecast on the dashboard" })
+    expect(related).toHaveAttribute("href", "/?task=g4")
+    expect(related).not.toHaveTextContent("Task 1")
+    expect(row.getByTitle(task.name)).toHaveTextContent(task.name)
+    expect(row.getByTitle(task.branch)).toHaveTextContent(task.branch)
+    expect(row.getByTitle("learning, security")).toHaveTextContent("learning, security")
+    expect(screen.getAllByTitle("Greenhouse").length).toBeGreaterThan(0)
+  })
+
+  it("reveals the focused related task in a narrow cell and keeps the offset on blur", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const row = await screen.findByTestId("row-g4")
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Blocked by" }))
+    fireEvent.click(screen.getByRole("button", { name: "Close columns" }))
+    const cell = row.querySelector<HTMLElement>('[data-column="blockedBy"]')!
+    const [first, second] = within(cell).getAllByRole("link")
+    Object.defineProperties(cell, { clientWidth: { value: 60 }, scrollWidth: { value: 300 } })
+    cell.getBoundingClientRect = () => new DOMRect(200, 0, 60, 40)
+    first.getBoundingClientRect = () => new DOMRect(200 - cell.scrollLeft, 0, 40, 40)
+    second.getBoundingClientRect = () => new DOMRect(310 - cell.scrollLeft, 0, 80, 40)
+    cell.scrollIntoView = jest.fn()
+    second.focus()
+    await waitFor(() => expect(cell.scrollLeft).toBe(110))
+    expect(cell.scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" })
+    second.blur()
+    expect(cell.scrollLeft).toBe(110)
+    first.focus()
+    await waitFor(() => expect(cell.scrollLeft).toBe(0))
   })
 
   it("uses a calendar date for a due date two days ago", async () => {

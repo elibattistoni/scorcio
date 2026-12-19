@@ -40,6 +40,7 @@ import {
   titleOf,
   type PageLike,
 } from "@/lib/notion/workspace"
+import { listFields } from "@/lib/notion/list-fields"
 import { toLocalISO } from "@/lib/data/format"
 
 jest.mock("@/lib/notion/client", () => ({ readWithNotion: jest.fn() }))
@@ -666,6 +667,61 @@ describe("pacing data-source queries (Notion: about 3 per second per connection)
 
 describe("readWorkspace", () => {
   const empty = { results: [], has_more: false, next_cursor: null }
+
+  it("only sends supported display text from the existing Tasks query", async () => {
+    const page = taskPage({
+      Branch: { id: "builtin", type: "rich_text", rich_text: text("branch") },
+      Zone: { id: "a%3A", ...select("East") },
+      Flags: { id: "flags", type: "multi_select", multi_select: [{ name: "One" }, { name: "Two" }] },
+      Count: { id: "count", type: "number", number: 0 },
+      Ready: { id: "ready", type: "checkbox", checkbox: false },
+      Notes: { id: "notes", type: "rich_text", rich_text: text("a".repeat(300)) },
+      Link: { id: "link", type: "url", url: "javascript:void(0)" },
+      Visit: { id: "visit", ...date("2026-03-04") },
+      Spare: { id: "none", ...select(null) },
+      Related: { id: "related", ...rel(5), has_more: true },
+      Unknown: { type: "number", number: 42 },
+    })
+    const query = jest
+      .fn()
+      .mockImplementation(({ data_source_id }) =>
+        data_source_id === TASKS_DS ? { ...empty, results: [{ object: "page", url: "", ...page }] } : empty,
+      )
+    mockedRead.mockImplementation(read => read({ dataSources: { query } } as never))
+    const result = await readWorkspace()
+    expect(query).toHaveBeenCalledTimes(3)
+    expect(result.taskFields).toHaveLength(8)
+    expect(result.tasks[0].fieldValues).toEqual({
+      "field:select:a%253A": "East",
+      "field:multi_select:flags": "One, Two",
+      "field:number:count": "0",
+      "field:checkbox:ready": "No",
+      "field:rich_text:notes": "a".repeat(255) + "…",
+      "field:url:link": "javascript:void(0)",
+      "field:date:visit": "2026-03-04",
+    })
+  })
+
+  it("tracks renames by ID, isolates replacements and type changes, and bounds discovery", () => {
+    const fields = (name: string, id = "a", type = "number") =>
+      listFields([taskPage(), taskPage({ [name]: { id, type, number: 3 } })]).taskFields
+    expect(fields("Size")).toEqual([{ id: "field:number:a", label: "Size" }])
+    expect(fields("Volume")[0].id).toBe(fields("Size")[0].id)
+    expect(fields("Size", "b")[0].id).not.toBe(fields("Size")[0].id)
+    expect(fields("Size", "a", "select")[0].id).not.toBe(fields("Size")[0].id)
+    expect(fields("Size", "a", "files")).toEqual([])
+    const many = Object.fromEntries(
+      Array.from({ length: 40 }, (_, i) => [`Field ${i}`, { id: String(i), type: "number", number: i }]),
+    )
+    const result = listFields([taskPage(many)])
+    expect(result.taskFields).toHaveLength(32)
+    expect(Object.keys(result.values[0])).toHaveLength(32)
+    const reversed = Object.fromEntries(Object.entries(many).reverse())
+    expect(listFields([taskPage(reversed)])).toEqual(result)
+    const full = listFields([taskPage({ "Field 9": many["Field 9"] }), taskPage(reversed)])
+    expect(full.taskFields).toEqual(result.taskFields)
+    expect(full.values[1]).toEqual(result.values[0])
+  })
 
   it("reads every page on the first project check after five minutes", async () => {
     const query = jest.fn().mockImplementation(({ data_source_id, start_cursor, filter }) => {

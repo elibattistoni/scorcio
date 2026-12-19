@@ -21,7 +21,7 @@ import { EmptyState, SkeletonRows } from "./Skeleton"
 import { Select } from "./Select"
 import { StatusPill } from "./TaskBits"
 import { ListRow, ListTable } from "./ListRow"
-import { ColumnsButton, ListColumnsProvider, useListColumns } from "./ListColumns"
+import { ListColumnsProvider, useListColumns } from "./ListColumns"
 import styles from "./TaskList.module.css"
 import { useViewOption } from "./ViewOptions"
 
@@ -34,8 +34,8 @@ const FIRST: Record<SortBy, Record<SortDirection, string>> = {
 
 export function TaskList({ projectId }: { projectId: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const columns = useListColumns(projectId, containerRef)
   const { workspace, status } = useData()
+  const columns = useListColumns(projectId, containerRef, workspace.taskFields)
   // Kept per project while the app is open, so they survive a switch to the Graph or Docs tab.
   const [filters, setFilters] = useViewOption<ListFilters>(`list:${projectId}:filters`, NO_FILTERS)
   const [sortBy, setSortBy] = useViewOption<SortBy>(`list:${projectId}:sort`, "priority")
@@ -149,7 +149,6 @@ export function TaskList({ projectId }: { projectId: string }) {
                 <option value="created">Created at</option>
               </Select>
             </label>
-            <ColumnsButton />
             <DirectionButton sortBy={sortBy} direction={direction} onChange={setDirection} />
           </div>
         </div>
@@ -175,7 +174,7 @@ export function TaskList({ projectId }: { projectId: string }) {
             </button>
           </EmptyState>
         ) : (
-          <ListTable>
+          <ListTable key={projectId}>
             {groups.map(g => (
               <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
                 <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">

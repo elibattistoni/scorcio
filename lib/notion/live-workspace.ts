@@ -37,6 +37,7 @@ export const FULL_READ_MS = 5 * 60_000
 export const SINCE_OVERLAP_MS = 2 * 60_000
 
 interface Snapshot {
+  taskFields?: Workspace["taskFields"]
   projects: Map<string, Project>
   tasks: Map<string, Task>
   docs: Map<string, Doc>
@@ -59,8 +60,11 @@ interface Stamp {
 
 const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map(r => [r.id, r]))
 
-function viewOf(s: Pick<Snapshot, "projects" | "tasks" | "docs">): Workspace {
+type Rows = Pick<Snapshot, "projects" | "tasks" | "docs" | "taskFields">
+
+function viewOf(s: Rows): Workspace {
   return {
+    taskFields: s.taskFields,
     projects: [...s.projects.values()].sort((a, b) => a.name.localeCompare(b.name)),
     tasks: [...s.tasks.values()],
     docs: [...s.docs.values()],
@@ -96,7 +100,7 @@ export function createLiveWorkspace({
   let inFlight: { scope: CheckScope; run: Promise<WorkspaceResult> } | undefined
   const failures = new Map<CheckScope, { until: number; error: unknown }>()
 
-  function save(rows: Pick<Snapshot, "projects" | "tasks" | "docs">, stamp: Stamp, token: number, previous?: Snapshot) {
+  function save(rows: Rows, stamp: Stamp, token: number, previous?: Snapshot) {
     // Even a workspace delta covers every project. Discard older per-project cursors together.
     const all = !previous || stamp.scope === "workspace"
     if (all) failures.clear()
@@ -120,7 +124,12 @@ export function createLiveWorkspace({
     const all = await read()
     // Retry once if the token changed during the read. A second renewal forces the next read too.
     if (!again && tokenGeneration() !== token) return readAll(stamp, true)
-    const rows = { projects: byId(all.projects), tasks: byId(all.tasks), docs: byId(all.docs) }
+    const rows = {
+      taskFields: all.taskFields,
+      projects: byId(all.projects),
+      tasks: byId(all.tasks),
+      docs: byId(all.docs),
+    }
     return save(rows, { ...stamp, scope: "workspace" }, token)
   }
 
@@ -131,6 +140,8 @@ export function createLiveWorkspace({
     // read can remove them. A move returned for its new project replaces the original by ID.
     return save(
       {
+        // A Docs check or an empty delta says nothing about the Tasks schema.
+        taskFields: changed.tasks.length ? changed.taskFields : current.taskFields,
         projects: new Map([...current.projects, ...byId(changed.projects)]),
         tasks: new Map([...current.tasks, ...byId(changed.tasks)]),
         docs: new Map([...current.docs, ...byId(changed.docs)]),

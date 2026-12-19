@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { formatDateTime, formatMinutes, listDate } from "@/lib/data/format"
 import { isOpen, isOverdue, openBlockers } from "@/lib/data/tasks"
 import type { Task } from "@/lib/data/types"
@@ -10,13 +10,15 @@ import { DependencyBadge, PriorityFlag, STATUS_STYLE, TypeIcon } from "./TaskBit
 import { TaskLink, useTaskHref } from "./TaskLink"
 import styles from "./TaskList.module.css"
 
-import { ColumnCells, ColumnHeading, useColumns, writeColumnWidths } from "./ListColumns"
+import { ColumnCells, ColumnHeading, ColumnsButton, Divider, useColumns, writeColumnWidths } from "./ListColumns"
 
 /** Keep the sticky header outside the horizontal scroll area so the page still scrolls vertically. */
 export function ListTable({ children }: { children: ReactNode }) {
-  const { layout } = useColumns()
+  const { layout, settings, change } = useColumns()
   const root = useRef<HTMLDivElement>(null)
-  const { compact, columns, widths, nameWidth } = layout
+  const { compact, pinned, columns, widths, nameWidth } = layout
+  const [picked, setPicked] = useState<(typeof columns)[number] | null>(null)
+  const moving = picked && columns.includes(picked) ? picked : null
   useLayoutEffect(() => {
     writeColumnWidths(root.current, widths)
     root.current?.style.setProperty("--name-width", `${nameWidth}px`)
@@ -24,13 +26,11 @@ export function ListTable({ children }: { children: ReactNode }) {
   const header = useRef<HTMLDivElement>(null)
   const rows = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
-  const [overflow, setOverflow] = useState(false)
   useEffect(() => {
     const viewport = rows.current
     const content = track.current
     if (!viewport || !content || typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(() => {
-      setOverflow(viewport.scrollWidth > viewport.clientWidth)
       if (header.current) header.current.scrollLeft = viewport.scrollLeft
     })
     observer.observe(viewport)
@@ -49,88 +49,105 @@ export function ListTable({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div ref={root} className={styles.table} data-compact={compact}>
+    <div ref={root} className={styles.table} data-compact={compact} data-pinned={pinned}>
       <div
-        ref={header}
-        data-testid="list-header"
-        className={styles.header}
-        onFocus={event => {
-          const target = event.target as HTMLElement
-          if (!target.closest("[data-column]")) return
-          // Focus can scroll an overflow:hidden header independently of the rows.
-          // Wait for that browser scroll, then reveal the control in the shared viewport.
-          requestAnimationFrame(() => {
-            if (document.activeElement !== target || !header.current || !rows.current) return
-            const viewport = rows.current
-            viewport.scrollLeft = header.current.scrollLeft
-            const left = header.current.getBoundingClientRect().left + (compact ? nameWidth : 0)
-            const right = header.current.getBoundingClientRect().right
-            const rect = target.getBoundingClientRect()
-            if (rect.left < left) viewport.scrollLeft -= left - rect.left
-            else if (rect.right > right) viewport.scrollLeft += rect.right - right
-            header.current.scrollLeft = viewport.scrollLeft
-          })
+        className={styles.headings}
+        onKeyDown={e => {
+          if (e.key === "Escape" && moving) {
+            e.stopPropagation()
+            setPicked(null)
+          }
         }}
       >
-        <div className={styles.task}>
-          <span>Task</span>
-          {overflow && (
-            <span className="ml-auto flex text-muted">
-              {[-1, 1].map(direction => (
-                <button
-                  key={direction}
-                  type="button"
-                  aria-label={direction < 0 ? "Scroll list left" : "Scroll list right"}
-                  onClick={() => pan(direction)}
-                  className="grid size-7 place-items-center rounded hover:bg-hover pointer-coarse:size-11"
-                >
-                  <svg
-                    aria-hidden
-                    viewBox="0 0 16 16"
-                    className={`size-4 ${direction < 0 ? "rotate-180" : ""}`}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  >
-                    <path d="m6 3 5 5-5 5" />
-                  </svg>
-                </button>
-              ))}
-            </span>
-          )}
-        </div>
-        <div className={styles.fields}>
-          {columns.map((id, index) => (
-            <ColumnHeading
-              key={id}
-              id={id}
-              width={widths[index]}
-              fit={() => {
-                const cells = root.current?.querySelectorAll<HTMLElement>(`[data-column="${id}"]`)
-                let width = 40
-                cells?.forEach(cell => {
-                  const clone = cell.cloneNode(true) as HTMLElement
-                  Object.assign(clone.style, {
-                    position: "fixed",
-                    visibility: "hidden",
-                    width: "max-content",
-                    maxWidth: "none",
-                    whiteSpace: "nowrap",
-                    left: "0",
-                    top: "0",
+        <div
+          ref={header}
+          data-testid="list-header"
+          className={styles.header}
+          onFocus={event => {
+            const target = event.target as HTMLElement
+            if (!target.closest("[data-column]")) return
+            // Focus can scroll an overflow:hidden header independently of the rows.
+            // Wait for that browser scroll, then reveal the control in the shared viewport.
+            requestAnimationFrame(() => {
+              if (document.activeElement !== target || !header.current || !rows.current) return
+              const viewport = rows.current
+              viewport.scrollLeft = header.current.scrollLeft
+              const left = header.current.getBoundingClientRect().left + (pinned ? nameWidth : 0)
+              const right = header.current.getBoundingClientRect().right - 36
+              const rect = target.getBoundingClientRect()
+              if (rect.left < left) viewport.scrollLeft -= left - rect.left
+              else if (rect.right > right) viewport.scrollLeft += rect.right - right
+              header.current.scrollLeft = viewport.scrollLeft
+            })
+          }}
+        >
+          <div className={styles.task}>
+            {settings.taskWidth === undefined ? (
+              <span>Task</span>
+            ) : (
+              <button
+                type="button"
+                className="rounded hover:bg-hover pointer-coarse:min-h-11"
+                aria-label="Use automatic Task width"
+                title="Use automatic Task width"
+                onClick={() => change({ ...settings, taskWidth: undefined })}
+              >
+                Task
+              </button>
+            )}
+            <Divider width={nameWidth} />
+          </div>
+          <div className={styles.fields}>
+            {columns.map((id, index) => (
+              <ColumnHeading
+                key={id}
+                id={id}
+                width={widths[index]}
+                moving={moving}
+                pick={setPicked}
+                fit={() => {
+                  const cells = root.current?.querySelectorAll<HTMLElement>(`[data-column="${id}"]`)
+                  let width = 40
+                  cells?.forEach(cell => {
+                    const clone = cell.cloneNode(true) as HTMLElement
+                    Object.assign(clone.style, {
+                      position: "fixed",
+                      visibility: "hidden",
+                      width: "max-content",
+                      maxWidth: "none",
+                      whiteSpace: "nowrap",
+                      left: "0",
+                      top: "0",
+                    })
+                    clone.querySelectorAll(".sr-only, [role=separator]").forEach(node => node.remove())
+                    // Keep the clone out of the last-child rule reserved for the copy action.
+                    cell.before(clone)
+                    width = Math.max(width, clone.getBoundingClientRect().width + 24)
+                    clone.remove()
                   })
-                  clone.querySelectorAll(".sr-only, [role=separator]").forEach(node => node.remove())
-                  // Keep the clone out of the last-child rule reserved for the copy action.
-                  cell.before(clone)
-                  width = Math.max(width, clone.getBoundingClientRect().width + 24)
-                  clone.remove()
-                })
-                return width
-              }}
-            />
-          ))}
-          <span />
+                  return width
+                }}
+              />
+            ))}
+            <span />
+          </div>
         </div>
+        <ColumnsButton cancelMove={() => setPicked(null)} />
+        {moving && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 border-b border-line bg-sidebar px-2 text-xs"
+          >
+            <span className="wrap-anywhere">Move {layout.catalog.get(moving)?.label} · Choose another heading</span>
+            <button
+              type="button"
+              onClick={() => setPicked(null)}
+              className="rounded px-2 py-2 hover:bg-hover pointer-coarse:min-h-11"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
       </div>
       <div
         ref={rows}
@@ -138,6 +155,21 @@ export function ListTable({ children }: { children: ReactNode }) {
         aria-label="Project tasks"
         tabIndex={0}
         className={styles.scroll}
+        onFocus={event => {
+          const link = event.target
+          if (!link.matches("a:focus-visible")) return
+          const cell = link.closest<HTMLElement>('[data-column="blockedBy"], [data-column="blocking"]')
+          if (!cell || cell.scrollWidth <= cell.clientWidth) return
+          // Let the browser pan the List first. The pinned Task margin can leave
+          // a focused link outside its own, narrower scroll area.
+          requestAnimationFrame(() => {
+            if (document.activeElement !== link) return
+            const bounds = cell.getBoundingClientRect()
+            const rect = link.getBoundingClientRect()
+            if (rect.left < bounds.left || rect.right > bounds.right) cell.scrollLeft += rect.left - bounds.left
+            cell.scrollIntoView({ block: "nearest", inline: "nearest" })
+          })
+        }}
         onKeyDown={event => {
           if (event.target !== event.currentTarget || event.altKey || event.metaKey || event.ctrlKey) return
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
@@ -188,6 +220,51 @@ function ListDate({
   )
 }
 
+function PullRequestLink({ url }: { url: string }) {
+  if (!/^https?:\/\//i.test(url)) return null
+  let target: URL
+  try {
+    target = new URL(url)
+  } catch {
+    return null
+  }
+  if (target.username || target.password) return null
+  const number = target.hostname === "github.com" && target.pathname.match(/^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/)?.[1]
+  return (
+    <a className="text-link hover:underline" href={target.href} title={target.href} target="_blank" rel="noreferrer">
+      {number ? `PR #${number}` : target.host}
+    </a>
+  )
+}
+
+function RelatedTasks({ ids, byId, partial }: { ids: string[]; byId: Map<string, Task>; partial?: boolean }) {
+  return (
+    <>
+      {ids.map((id, index) => {
+        const related = byId.get(id)
+        // Current project IDs, older numbered tasks and legacy T numbers.
+        const code = related?.name.match(/^(?:[A-Z][A-Z0-9]*-|T)?\d+(?=\s*[·—–]|$)/i)?.[0]
+        return (
+          <Fragment key={id}>
+            {index > 0 && ", "}
+            {related ? (
+              <TaskLink taskId={id} className="text-link hover:underline">
+                <span aria-hidden title={related.name} className={code ? undefined : "max-w-[14ch] truncate"}>
+                  {code ?? related.name}
+                </span>
+                <span className="sr-only"> {related.name}</span>
+              </TaskLink>
+            ) : (
+              "Unavailable task"
+            )}
+          </Fragment>
+        )
+      })}
+      {partial && " (incomplete)"}
+    </>
+  )
+}
+
 interface ListRowProps {
   task: Task
   byId: Map<string, Task>
@@ -219,7 +296,6 @@ export function ListRow({
   const dueToday = isOpen(task) && task.due === today
   const blocked = openBlockers(task, byId).length
   const blocking = task.blocking.length
-  const relationNames = (ids: string[]) => ids.map(id => byId.get(id)?.name ?? "Unavailable task").join(", ")
   const spent = task.timeSpentMin ? formatMinutes(task.timeSpentMin) : ""
   return (
     <div data-testid={`row-${task.id}`} className={`group ${styles.row}`}>
@@ -246,22 +322,22 @@ export function ListRow({
           )}
           <TaskLink
             taskId={task.id}
-            className={`flex min-w-0 items-center gap-2 py-2 text-sm pointer-coarse:min-h-11 ${dimmed ? "text-muted" : ""}`}
+            className={`block min-w-0 py-2 text-sm pointer-coarse:py-3 ${dimmed ? "text-muted" : ""}`}
           >
             <span
               title={`Status: ${task.status}`}
-              className={`size-2.5 shrink-0 rounded-full ${STATUS_STYLE[task.status].dot}`}
+              className={`mr-2 inline-block size-2.5 rounded-full ${STATUS_STYLE[task.status].dot}`}
             >
               <span className="sr-only">{task.status}</span>
             </span>
-            <span className="min-w-0">{task.name}</span>
-            {expanded === false && <span className="text-xs text-muted">({subtaskCount})</span>}
+            <span title={task.name}>{task.name}</span>
+            {expanded === false && <span className="ml-2 text-xs text-muted">({subtaskCount})</span>}
           </TaskLink>
         </div>
       </div>
       <div className={styles.fields}>
         <ColumnCells
-          columns={columns}
+          values={task.fieldValues}
           cells={{
             type: (
               <span title={task.type === "task" ? undefined : `Type: ${task.type}`}>
@@ -333,30 +409,12 @@ export function ListRow({
             tags: task.tags.join(", "),
             lastEdited: <ListDate label="Last edited" value={task.lastEdited} today={today} />,
             branch: task.branch,
-            prLink:
-              task.prLink &&
-              (/^https?:\/\//i.test(task.prLink) ? (
-                <a href={task.prLink} target="_blank" rel="noreferrer">
-                  {task.prLink}
-                </a>
-              ) : (
-                task.prLink
-              )),
-            parent: task.parentId ? relationNames([task.parentId]) : null,
+            prLink: task.prLink && <PullRequestLink url={task.prLink} />,
+            parent: task.parentId ? (byId.get(task.parentId)?.name ?? "Unavailable task") : null,
             subtasks: columns.includes("subtasks") ? childTasks.map(t => t.name).join(", ") : null,
-            blockedBy: (
-              <>
-                {relationNames(task.blockedBy)}
-                {task.blockedByTruncated ? " (incomplete)" : ""}
-              </>
-            ),
-            blocking: (
-              <>
-                {relationNames(task.blocking)}
-                {task.blockingTruncated ? " (incomplete)" : ""}
-              </>
-            ),
-            estimate: task.estimateHours ?? null,
+            blockedBy: <RelatedTasks ids={task.blockedBy} byId={byId} partial={task.blockedByTruncated} />,
+            blocking: <RelatedTasks ids={task.blocking} byId={byId} partial={task.blockingTruncated} />,
+            estimate: task.estimateHours == null ? null : formatMinutes(Math.round(task.estimateHours * 60)),
           }}
         />
         <CopyLinkButton

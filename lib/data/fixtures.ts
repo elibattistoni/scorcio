@@ -690,6 +690,10 @@ export function buildFixtures(today: string): Fixtures {
     const timeSpentMin = (timeLogs[props.id] ?? []).reduce((sum, e) => sum + (e.minutes ?? 0), 0)
     return {
       ...props,
+      fieldValues: {
+        "field:select:zone": props.projectId === "garden" ? "Greenhouse" : "Studio",
+        "field:checkbox:ready": props.id === "g1" ? "Yes" : "No",
+      },
       estimateHours: props.id === "g1" ? 2.5 : null,
       checklistProgress: checklistProgress(checklist),
       timeSpentMin,
@@ -700,5 +704,18 @@ export function buildFixtures(today: string): Fixtures {
   const docContents: Record<string, DocContent> = Object.fromEntries(
     docs.map(d => [d.id, { body: bodies[d.id] ?? [], bodyTruncated: false, bodyReadFailed: false }]),
   )
-  return { workspace: { projects, tasks: rows, docs }, contents, docContents, timeLogs }
+  return {
+    workspace: {
+      projects,
+      tasks: rows,
+      docs,
+      taskFields: [
+        { id: "field:select:zone", label: "Work area" },
+        { id: "field:checkbox:ready", label: "Ready to share" },
+      ],
+    },
+    contents,
+    docContents,
+    timeLogs,
+  }
 }

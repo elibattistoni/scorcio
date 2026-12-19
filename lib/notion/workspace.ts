@@ -17,6 +17,7 @@ import {
   type Task,
   type Workspace,
 } from "@/lib/data/types"
+import { listFields } from "./list-fields"
 import { readWithNotion } from "./client"
 import { isUnauthorized } from "./errors"
 import { compactId, DOCUMENTS_DS, PROJECTS_DS, TASK_STATUS_PROPERTY_ID, TASKS_DS } from "./ids"
@@ -41,6 +42,7 @@ export interface Property {
   multi_select?: Named[]
   date?: { start: string } | null
   number?: number | null
+  checkbox?: boolean
   formula?: Calculated
   rollup?: Calculated
   relation?: { id: string }[]
@@ -307,9 +309,11 @@ export async function readWorkspace(sinceISO?: string, scope: CheckScope = "work
       all || scope.startsWith("docs:") ? queryAll(notion, DOCUMENTS_DS, paceQuery, filter) : [],
     ]),
   )
+  const { taskFields, values } = listFields(tasks)
   return {
+    taskFields,
     projects: projects.map(mapProject).sort((a, b) => a.name.localeCompare(b.name)),
-    tasks: tasks.map(mapTask),
+    tasks: tasks.map((page, i) => ({ ...mapTask(page), fieldValues: values[i] })),
     docs: docs.map(mapDoc),
   }
 }

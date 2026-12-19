@@ -10,17 +10,20 @@
   align-items: stretch;
   background: var(--page);
 }
-.header {
+.headings {
   position: sticky;
   top: 0;
   z-index: 3;
+}
+.header {
   overflow: hidden;
   font-weight: 500;
   color: var(--muted);
   border-bottom: 1px solid var(--line);
 }
 .header .task {
-  padding: 0 0.25rem 0 0.5rem;
+  position: relative;
+  justify-content: center;
   min-height: 2.25rem;
 }
 .scroll {
@@ -43,6 +46,7 @@
   padding: 0.9rem 0 0.4rem;
 }
 .row {
+  height: 2.5rem;
   border-bottom: 1px solid var(--line-soft);
 }
 .row :is(button, a) {
@@ -94,7 +98,6 @@
 }
 .fields > * {
   padding: 0.25rem;
-  overflow-wrap: anywhere;
 }
 .fields > button {
   text-align: left;
@@ -131,8 +134,37 @@
 .fields > div > button:hover {
   background: var(--hover);
 }
-.fields > div > a {
-  overflow-wrap: anywhere;
+.row .fields > [data-column] {
+  min-width: 0;
+  padding-block: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+/* Only scroll where a real control already takes focus. Otherwise Chromium
+   adds a Tab stop for every overflowing cell, even inside a task link. */
+.row .fields > [data-column]:has(a, button),
+.table[data-pinned="true"] .identity a {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  text-overflow: ellipsis;
+}
+.row .fields > [data-column] > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+}
+@media (pointer: coarse) {
+  .row .fields > [data-column] > a {
+    min-height: 2.75rem;
+  }
+}
+.priorityContent,
+.dependencies {
+  width: max-content;
+  margin-inline: auto;
 }
 .priorityContent {
   display: flex;
@@ -142,7 +174,6 @@
 /* Reuse the blocker labels, including incomplete counts, without dashboard icon padding. */
 .dependencies {
   display: flex;
-  flex-wrap: wrap;
   gap: 0.25rem;
 }
 .dependencies > span {
@@ -152,24 +183,24 @@
 .dependencies svg {
   display: none;
 }
-/* Pin the name whenever the fields would leave less than 144px for it. */
-.table[data-compact="true"] .track {
+/* Manual sizing and narrow screens share a pinned, horizontally scrollable task name. */
+.table[data-pinned="true"] .track {
   width: calc(var(--name-width) + var(--fields-width));
 }
-.table[data-compact="true"] .scroll {
+.table[data-pinned="true"] .scroll {
   scroll-snap-type: x proximity;
 }
-.table[data-compact="true"] .row .fields > * {
+.table[data-pinned="true"] .row .fields > * {
   scroll-margin-left: var(--name-width);
   scroll-snap-align: start;
 }
-.table[data-compact="true"] .fields :is(button, a, [tabindex]) {
+.table[data-pinned="true"] .fields :is(button, a, [tabindex]) {
   scroll-margin-left: var(--name-width);
 }
-.table[data-compact="true"] :is(.identity, .identity a) {
+.table[data-pinned="true"] :is(.identity, .identity a) {
   flex: 1;
 }
-.table[data-compact="true"] .task {
+.table[data-pinned="true"] .task {
   flex: 0 0 var(--name-width);
   min-width: 0;
   position: sticky;
@@ -177,19 +208,52 @@
   z-index: 1;
   box-shadow: 1px 0 var(--line);
 }
-.table[data-compact="true"] .identity {
+.table[data-pinned="true"] .identity {
   position: static;
-  white-space: normal;
-  overflow-wrap: anywhere;
   min-width: 0;
   padding-inline: 0.25rem 0.5rem;
 }
-.table[data-compact="true"] .fields {
+.table[data-pinned="true"] .fields {
+  flex-grow: 1;
+  min-width: var(--fields-width);
   position: static;
   box-shadow: none;
 }
-.table[data-compact="true"] .fields > * {
+.table[data-compact="true"] .row .fields > * {
   padding-inline: 0.5rem;
+}
+/* Split each hit area equally across the boundary so headings stay centered. */
+.header .fields > [data-column] {
+  padding: 0 4px;
+}
+@media (pointer: coarse) {
+  .header .fields > [data-column] {
+    padding-inline: 8px;
+  }
+}
+.header [role="separator"]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  border-left: 1px solid var(--line);
+}
+.header .fields > [data-column]:nth-last-child(2) [role="separator"]:not(:hover, :focus-visible)::after {
+  border-color: transparent;
+}
+.header .task {
+  z-index: 1;
+}
+@container list (width < 50rem) {
+  /* Keep Yesterday and Tomorrow readable alongside the narrow heading defaults. */
+  .table[data-compact="false"] .row .fields > div:has(time) {
+    padding-inline: 0.125rem;
+  }
+}
+@media (pointer: coarse) {
+  .header .task {
+    min-height: 2.75rem;
+  }
 }
 @container list (width < 48rem) {
   .filters {

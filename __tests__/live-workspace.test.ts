@@ -69,6 +69,20 @@ function setup() {
   }
 }
 
+it("retains field names on empty checks and drops unavailable fields on a schema refresh", async () => {
+  const { read, live, advance } = setup()
+  const taskFields = [{ id: "field:number:n" as const, label: "Volume" }]
+  read
+    .mockResolvedValueOnce(ws([task("1")], { taskFields }))
+    .mockResolvedValueOnce(ws([], { taskFields: [] }))
+    .mockResolvedValueOnce(ws([task("1")], { taskFields: [] }))
+  await live.load()
+  advance(MIN_CHECK_GAP_MS)
+  expect((await live.load("docs:a")).taskFields).toEqual(taskFields)
+  advance(MIN_CHECK_GAP_MS)
+  expect((await live.load("tasks:a")).taskFields).toEqual([])
+})
+
 describe("sinceOf", () => {
   it("starts two minutes before the check, rounded down to the minute, in UTC", () => {
     expect(SINCE_OVERLAP_MS).toBe(2 * 60_000)
