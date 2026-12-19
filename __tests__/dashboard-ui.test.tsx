@@ -158,7 +158,7 @@ describe("TaskList", () => {
     const header = within(await screen.findByTestId("list-header"))
     const trigger = screen.getByRole("button", { name: "Columns" })
     expect(trigger.querySelector("svg")).toBeInTheDocument()
-    expect(screen.getByRole("toolbar")).not.toContainElement(trigger)
+    expect(screen.getByRole("group", { name: "Task search, filters and sorting" })).not.toContainElement(trigger)
     fireEvent.focus(trigger)
     expect(screen.getByRole("tooltip")).toHaveTextContent("Columns")
     fireEvent.keyDown(trigger, { key: "Escape" })
@@ -589,7 +589,8 @@ describe("TaskList", () => {
     expect(within(bug).getByTitle("Type: bug")).toHaveTextContent("Type: bug")
     expect(within(screen.getByTestId("row-g1")).queryByTitle(/^Type/)).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "Type" }))
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(screen.getByText("Type", { selector: "summary" }))
     fireEvent.click(screen.getByRole("checkbox", { name: "bug" }))
     expect(screen.getByText("Fix watering reminders sent twice")).toBeInTheDocument()
     expect(screen.queryByText("Rain forecast on the dashboard")).not.toBeInTheDocument()
@@ -605,9 +606,68 @@ describe("TaskList", () => {
     expect(within(row).getByRole("link")).toHaveAttribute("href", "/project?id=garden&task=g1")
   })
 
+  it("combines multi-select filters with search and resets them together", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const search = await screen.findByRole("searchbox")
+    fireEvent.change(search, { target: { value: "weather" } })
+    const trigger = screen.getByRole("button", { name: "Filters" })
+    fireEvent.click(trigger)
+    const filters = within(screen.getByRole("region", { name: "Filters" }))
+    for (const [label, ...values] of [
+      ["Status", "todo", "in progress"],
+      ["Release", "R0.1"],
+      ["Priority", "urgent", "high"],
+      ["Type", "task"],
+      ["Tags", "security"],
+    ]) {
+      fireEvent.click(filters.getByText(label, { selector: "summary" }))
+      for (const name of values) fireEvent.click(filters.getByRole("checkbox", { name }))
+    }
+    fireEvent.click(filters.getByRole("checkbox", { name: "Hide done" }))
+    expect(trigger).toHaveAccessibleDescription("Filters active")
+    expect(screen.getByTestId("row-g3")).toBeInTheDocument()
+    fireEvent.click(filters.getByRole("checkbox", { name: "high" }))
+    expect(screen.getByRole("status")).toHaveTextContent("No tasks match")
+    fireEvent.click(filters.getByRole("button", { name: "Clear filters" }))
+    expect(search).toHaveValue("")
+    expect(trigger).not.toHaveAccessibleDescription()
+    expect(filters.queryAllByRole("checkbox", { checked: true })).toHaveLength(0)
+    expect(screen.getByTestId("row-g2")).toBeInTheDocument()
+  })
+
+  it("dismisses panels on Escape, outside press or search focus, including Ctrl+F with Caps Lock", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const search = await screen.findByRole("searchbox")
+    fireEvent.change(search, { target: { value: "frost" } })
+    const filters = screen.getByRole("button", { name: "Filters" })
+    const sort = screen.getByRole("button", { name: "Sort" })
+    fireEvent.mouseEnter(filters)
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Filters")
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("tooltip")).toBeNull()
+    fireEvent.click(filters)
+    const panel = screen.getByRole("region", { name: "Filters" })
+    expect(panel).toHaveFocus()
+    fireEvent.keyDown(panel, { key: "Escape" })
+    expect(filters).toHaveFocus()
+    expect(search).toHaveValue("frost")
+    fireEvent.click(sort)
+    fireEvent.pointerDown(document.body)
+    expect(sort).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(filters)
+    fireEvent.click(sort)
+    expect(filters).toHaveAttribute("aria-expanded", "false")
+    fireEvent.keyDown(window, { key: "F", code: "KeyF", ctrlKey: true })
+    expect(search).toHaveFocus()
+    expect(sort).toHaveAttribute("aria-expanded", "false")
+    fireEvent.keyDown(search, { key: "Escape" })
+    expect(search).toHaveValue("")
+  })
+
   it("hide done removes the done groups and done subtasks", async () => {
     renderWithData(<TaskList projectId="garden" />)
     expect(await screen.findByRole("region", { name: /^done/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
     fireEvent.click(screen.getByRole("checkbox", { name: "Hide done" }))
     expect(screen.queryByRole("region", { name: /^done/ })).not.toBeInTheDocument()
     expect(screen.queryByText("Month grid component")).not.toBeInTheDocument()
@@ -673,7 +733,8 @@ describe("TaskList", () => {
   it("shows an empty state with a way out when no task matches the filters", async () => {
     renderWithData(<TaskList projectId="homelab" />)
     await screen.findByText("Back up the NAS to an external disk")
-    fireEvent.click(screen.getByRole("button", { name: "Release" }))
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(screen.getByText("Release", { selector: "summary" }))
     fireEvent.click(screen.getByRole("checkbox", { name: "R1.0" }))
     expect(screen.getByText("No tasks match these filters")).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole("button", { name: "Clear filters" })[0])
@@ -707,7 +768,7 @@ describe("TaskList", () => {
     expect(screen.queryByTitle(/^(Started|Done) /)).not.toBeInTheDocument()
   })
 
-  it("sorts by creation date, and the button next to the picker turns the order around", async () => {
+  it("sorts by priority and creation date in both directions", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const todo = await screen.findByRole("region", { name: /todo/ })
     const order = () =>
@@ -715,18 +776,20 @@ describe("TaskList", () => {
         .getAllByTestId(/^row-/)
         .map(r => r.dataset.testid)
         .filter(id => ["row-g2", "row-g4", "row-g7"].includes(id!))
-    const picker = screen.getByRole("combobox", { name: "Sort by" })
+    fireEvent.click(screen.getByRole("button", { name: "Sort" }))
+    expect(screen.getByRole("radio", { name: /Urgent first/ })).toBeChecked()
     expect(order()).toEqual(["row-g2", "row-g4", "row-g7"]) // urgent, normal, low
 
-    fireEvent.click(screen.getByRole("button", { name: "Sort order: descending, urgent first" }))
+    fireEvent.click(screen.getByRole("radio", { name: /Low priority first/ }))
     expect(order()).toEqual(["row-g7", "row-g4", "row-g2"])
 
     // Another sort starts in its own direction: newest first.
-    fireEvent.change(picker, { target: { value: "created" } })
+    fireEvent.click(screen.getByRole("radio", { name: "Created at" }))
+    expect(screen.getByRole("radio", { name: /Newest first/ })).toBeChecked()
     expect(order()).toEqual(["row-g7", "row-g4", "row-g2"])
-    fireEvent.click(screen.getByRole("button", { name: "Sort order: descending, newest first" }))
+    fireEvent.click(screen.getByRole("radio", { name: /Oldest first/ }))
     expect(order()).toEqual(["row-g2", "row-g4", "row-g7"])
-    expect(screen.getByRole("button", { name: "Sort order: ascending, oldest first" })).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: /Oldest first/ })).toBeChecked()
   })
 
   it("shows skeletons while loading", () => {
@@ -792,7 +855,11 @@ describe("Project page", () => {
     navigation.pathname = "/project"
     navigation.search = "id=garden"
     const { rerender } = render(page("list"))
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Hide done" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Sort" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Due date" }))
+    fireEvent.click(screen.getByRole("radio", { name: /Latest first/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hide done" }))
 
     navigation.pathname = "/project/graph"
     rerender(page("graph"))
@@ -802,6 +869,8 @@ describe("Project page", () => {
 
     navigation.pathname = "/project"
     rerender(page("list"))
+    expect(screen.getByRole("button", { name: "Sort" })).toHaveAccessibleDescription("Sort by Due date · Latest first")
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
     expect(screen.getByRole("checkbox", { name: "Hide done" })).toBeChecked()
     expect(screen.queryByRole("region", { name: /^done/ })).not.toBeInTheDocument()
 
@@ -814,6 +883,8 @@ describe("Project page", () => {
     navigation.search = "id=recipes"
     rerender(page("list"))
     expect(await screen.findByRole("heading", { level: 1, name: "Recipe Box" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Sort" })).toHaveAccessibleDescription("Sort by Priority · Urgent first")
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
     expect(screen.getByRole("checkbox", { name: "Hide done" })).not.toBeChecked()
   })
 
