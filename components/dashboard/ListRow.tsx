@@ -26,13 +26,11 @@ export function ListTable({ children }: { children: ReactNode }) {
   const header = useRef<HTMLDivElement>(null)
   const rows = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
-  const [overflow, setOverflow] = useState(false)
   useEffect(() => {
     const viewport = rows.current
     const content = track.current
     if (!viewport || !content || typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(() => {
-      setOverflow(viewport.scrollWidth > viewport.clientWidth)
       if (header.current) header.current.scrollLeft = viewport.scrollLeft
     })
     observer.observe(viewport)
@@ -61,7 +59,6 @@ export function ListTable({ children }: { children: ReactNode }) {
           }
         }}
       >
-        <ColumnsButton cancelMove={() => setPicked(null)} />
         <div
           ref={header}
           data-testid="list-header"
@@ -76,7 +73,7 @@ export function ListTable({ children }: { children: ReactNode }) {
               const viewport = rows.current
               viewport.scrollLeft = header.current.scrollLeft
               const left = header.current.getBoundingClientRect().left + (pinned ? nameWidth : 0)
-              const right = header.current.getBoundingClientRect().right
+              const right = header.current.getBoundingClientRect().right - 36
               const rect = target.getBoundingClientRect()
               if (rect.left < left) viewport.scrollLeft -= left - rect.left
               else if (rect.right > right) viewport.scrollLeft += rect.right - right
@@ -99,30 +96,6 @@ export function ListTable({ children }: { children: ReactNode }) {
               </button>
             )}
             <Divider width={nameWidth} />
-            {overflow && (
-              <span className="ml-auto flex text-muted">
-                {[-1, 1].map(direction => (
-                  <button
-                    key={direction}
-                    type="button"
-                    aria-label={direction < 0 ? "Scroll list left" : "Scroll list right"}
-                    onClick={() => pan(direction)}
-                    className="grid h-7 w-7 place-items-center rounded hover:bg-hover pointer-coarse:h-11 pointer-coarse:w-8"
-                  >
-                    <svg
-                      aria-hidden
-                      viewBox="0 0 16 16"
-                      className={`size-4 ${direction < 0 ? "rotate-180" : ""}`}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                    >
-                      <path d="m6 3 5 5-5 5" />
-                    </svg>
-                  </button>
-                ))}
-              </span>
-            )}
           </div>
           <div className={styles.fields}>
             {columns.map((id, index) => (
@@ -159,6 +132,7 @@ export function ListTable({ children }: { children: ReactNode }) {
             <span />
           </div>
         </div>
+        <ColumnsButton cancelMove={() => setPicked(null)} />
         {moving && (
           <div
             role="status"
@@ -339,7 +313,9 @@ export function ListRow({
             >
               <span className="sr-only">{task.status}</span>
             </span>
-            <span className="min-w-0">{task.name}</span>
+            <span className={styles.name} title={task.name}>
+              {task.name}
+            </span>
             {expanded === false && <span className="text-xs text-muted">({subtaskCount})</span>}
           </TaskLink>
         </div>

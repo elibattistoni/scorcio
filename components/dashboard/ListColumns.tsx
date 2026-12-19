@@ -177,7 +177,7 @@ export function ColumnsButton({ cancelMove }: { cancelMove: () => void }) {
   }
   return (
     <div
-      className="absolute inset-y-0 left-0 z-10 flex items-center"
+      className="absolute top-0 right-0 z-10 flex items-center bg-page"
       onKeyDown={e => {
         if (e.key === "Escape" && open) {
           e.stopPropagation()
@@ -216,7 +216,7 @@ export function ColumnsButton({ cancelMove }: { cancelMove: () => void }) {
       {!open && tooltip && (
         <span
           role="tooltip"
-          className="pointer-events-none absolute top-full left-0 mt-1 rounded bg-neutral-800 px-2 py-1 text-xs text-white shadow dark:bg-neutral-200 dark:text-neutral-900"
+          className="pointer-events-none absolute top-full right-0 mt-1 rounded bg-neutral-800 px-2 py-1 text-xs text-white shadow dark:bg-neutral-200 dark:text-neutral-900"
         >
           Columns
         </span>
@@ -226,7 +226,7 @@ export function ColumnsButton({ cancelMove }: { cancelMove: () => void }) {
           ref={panel}
           role="region"
           aria-label="List columns"
-          className="absolute top-full left-0 mt-1 grid max-h-[min(70dvh,34rem)] w-[min(18rem,100cqw)] grid-rows-[auto_minmax(5rem,1fr)_auto] overflow-auto rounded-lg border border-line bg-page p-1.5 text-xs text-neutral-900 shadow-lg dark:text-neutral-100"
+          className="absolute top-full right-0 mt-1 grid max-h-[min(70dvh,34rem)] w-[min(18rem,100cqw)] grid-rows-[auto_minmax(5rem,1fr)_auto] overflow-auto rounded-lg border border-line bg-page p-1.5 text-xs text-neutral-900 shadow-lg dark:text-neutral-100"
         >
           <div className="min-w-0 px-1 pt-1">
             <div className="mb-1 flex items-center justify-between pl-1 font-medium">
@@ -307,33 +307,65 @@ export function ColumnHeading({
 }) {
   const { layout, move } = useColumns()
   const label = layout.catalog.get(id)!.label
+  const drag = useRef<{ pointer: number; x: number; y: number; target?: HTMLElement | null } | null>(null)
+  const suppressClick = useRef(false)
+  function stop() {
+    drag.current?.target?.removeAttribute("data-destination")
+    drag.current = null
+  }
+  function destination(e: ReactPointerEvent<HTMLButtonElement>) {
+    const node = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-column]")
+    return node && node.parentElement === e.currentTarget.parentElement?.parentElement ? node : null
+  }
   return (
-    <span
-      className="relative flex h-full items-center"
-      data-column={id}
-      onDragOver={e => e.preventDefault()}
-      onDrop={e => {
-        e.preventDefault()
-        const from = e.dataTransfer.getData("text/scorcio-column") as ColumnId
-        if (layout.columns.includes(from)) move(from, id)
-      }}
-    >
+    <span className="relative flex h-full items-center data-destination:bg-selected" data-column={id}>
       <button
         type="button"
-        draggable
+        onPointerDown={e => {
+          if (e.button !== 0 || e.isPrimary === false) return
+          suppressClick.current = false
+          // Keep touch panning and the two-tap alternative independent of mouse capture.
+          if (e.pointerType === "touch") return
+          e.currentTarget.focus({ preventScroll: true })
+          e.currentTarget.setPointerCapture(e.pointerId)
+          drag.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY }
+        }}
+        onPointerMove={e => {
+          const start = drag.current
+          if (!start || start.pointer !== e.pointerId) return
+          if (!suppressClick.current) {
+            if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return
+            suppressClick.current = true
+            pick(null)
+          }
+          const target = destination(e)
+          if (target === start.target) return
+          start.target?.removeAttribute("data-destination")
+          start.target = target
+          target?.setAttribute("data-destination", "")
+        }}
+        onPointerUp={e => {
+          if (!drag.current || drag.current.pointer !== e.pointerId) return
+          const to = suppressClick.current ? (destination(e)?.dataset.column as ColumnId | undefined) : undefined
+          stop()
+          if (to && to !== id && layout.columns.includes(to)) move(id, to)
+        }}
+        onLostPointerCapture={stop}
+        onPointerCancel={stop}
         aria-pressed={moving === id}
         aria-label={`Move ${label}`}
         title={`${label} · Drag to reorder, tap two headings or use Alt + Left or Right`}
         aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
-        onDragStart={e => {
-          pick(null)
-          e.dataTransfer.setData("text/scorcio-column", id)
-        }}
-        onClick={() => {
+        onClick={e => {
+          if (suppressClick.current && e.detail !== 0) return
           if (moving && moving !== id) move(moving, id)
           pick(moving ? null : id)
         }}
         onKeyDown={e => {
+          if (e.key === "Escape" && drag.current) {
+            suppressClick.current = true
+            stop()
+          }
           if (!e.altKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return
           e.preventDefault()
           e.stopPropagation()
@@ -341,7 +373,7 @@ export function ColumnHeading({
           const target = layout.columns[layout.columns.indexOf(id) + (e.key === "ArrowLeft" ? -1 : 1)]
           if (target) move(id, target)
         }}
-        className="h-full min-w-0 flex-1 cursor-grab overflow-hidden rounded py-1 text-left text-ellipsis wrap-normal hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-pressed:bg-selected"
+        className="h-full min-w-0 flex-1 cursor-grab select-none active:cursor-grabbing overflow-hidden rounded py-1 text-center text-ellipsis wrap-normal hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-pressed:bg-selected"
       >
         {label}
       </button>
@@ -418,7 +450,7 @@ export function Divider({ id, width, fit }: { id?: ColumnId; width: number; fit?
       aria-valuemax={id ? 640 : layout.maxName}
       aria-valuenow={width}
       tabIndex={0}
-      className={`${id ? "shrink-0 self-stretch" : "absolute inset-y-0 right-0 z-10"} w-2 pointer-coarse:w-4 cursor-col-resize touch-none border-r border-line hover:bg-hover focus-visible:bg-hover`}
+      className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none hover:bg-hover focus-visible:bg-hover pointer-coarse:-right-2 pointer-coarse:w-4"
       onDoubleClick={activate}
       onPointerDown={e => {
         if (e.button !== 0 || e.isPrimary === false) return

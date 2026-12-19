@@ -181,6 +181,39 @@ describe("TaskList", () => {
     expect(first()).toBe(type)
   })
 
+  it("moves by pointer without native drag, ignores the following click and cancels with Escape", async () => {
+    const previous = window.PointerEvent
+    const capture = HTMLElement.prototype.setPointerCapture
+    const hit = document.elementFromPoint
+    Object.defineProperty(window, "PointerEvent", { configurable: true, value: MouseEvent })
+    HTMLElement.prototype.setPointerCapture = jest.fn()
+    try {
+      renderWithData(<TaskList projectId="garden" />)
+      const header = within(await screen.findByTestId("list-header"))
+      const type = header.getByRole("button", { name: "Move Type" })
+      const dependencies = header.getByRole("button", { name: "Move Dependencies" })
+      const first = () => header.getAllByRole("button", { name: /^Move / })[0]
+      expect(type.draggable).toBe(false)
+      expect(header.queryByRole("button", { name: /Scroll list/ })).toBeNull()
+      document.elementFromPoint = () => dependencies
+      for (const cancel of [true, false]) {
+        fireEvent.pointerDown(type, { button: 0, clientX: 20 })
+        fireEvent.pointerMove(type, { clientX: 80 })
+        expect(dependencies.parentElement).toHaveAttribute("data-destination")
+        if (cancel) fireEvent.keyDown(type, { key: "Escape" })
+        fireEvent.pointerUp(type, { clientX: 80 })
+        fireEvent.click(type, { detail: 1 })
+        expect(first()).toBe(cancel ? type : dependencies)
+        expect(type).toHaveAttribute("aria-pressed", "false")
+        expect(dependencies.parentElement).not.toHaveAttribute("data-destination")
+      }
+    } finally {
+      Object.defineProperty(window, "PointerEvent", { configurable: true, value: previous })
+      HTMLElement.prototype.setPointerCapture = capture
+      document.elementFromPoint = hit
+    }
+  })
+
   it("saves Task width globally and restores automatic sizing independently per project", async () => {
     const first = renderWithData(<TaskList projectId="garden" />)
     const divider = () => screen.getByRole("separator", { name: "Resize Task" })
