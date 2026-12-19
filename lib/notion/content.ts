@@ -21,6 +21,7 @@ import { recordDiagnostic, type RecordDiagnostic } from "./diagnostics.local"
 import { paceBlockRead, type Pacer } from "./pacing"
 import { withReadSignal } from "./read-signal"
 import { compactId, DOCUMENTS_DS, isCompactId, TASKS_DS } from "./ids"
+import { htmlUpload } from "./storage.local"
 import { plainText } from "./workspace"
 
 // A task's page body and page-level comments: 3 requests for a typical task (page, blocks, comments),
@@ -172,7 +173,7 @@ export function mapBlocks(
   blocks: BlockLike[],
   children: Map<string, BlockLike[]> = new Map(),
   pageId?: string,
-  docImages?: Set<string>,
+  uploads?: DocUploads,
 ): BodyBlock[] {
   return blocks.flatMap((block): BodyBlock[] => {
     const value = (block[block.type] ?? {}) as {
@@ -185,7 +186,7 @@ export function mapBlocks(
       title?: string
       color?: string
     }
-    const nested = () => mapBlocks(children.get(block.id) ?? [], children, pageId, docImages)
+    const nested = () => mapBlocks(children.get(block.id) ?? [], children, pageId, uploads)
     const text = mapRichText(value.rich_text)
     const color = colorOf(value.color)
     const colored = color ? { color } : {}
@@ -199,7 +200,7 @@ export function mapBlocks(
       const heading: BodyBlock = { kind: "heading", level, text, children: nested(), ...colored }
       return [value.is_toggleable ? { ...heading, toggleable: true } : heading]
     }
-    if (block.type === "image" && docImages && pageId) {
+    if (block.type === "image" && uploads && pageId) {
       const image = block.image as { type?: string; caption?: RichTextLike[] } | undefined
       const id = compactId(block.id)
       const result: BodyBlock = {
@@ -207,11 +208,19 @@ export function mapBlocks(
         href: inNotionHref(block, pageId),
         caption: mapRichText(image?.caption),
       }
-      if (image?.type === "file" && isCompactId(id) && docImages.size < MAX_DOC_IMAGES) {
-        docImages.add(id)
+      if (image?.type === "file" && isCompactId(id) && uploads.images.size < MAX_DOC_IMAGES) {
+        uploads.images.add(id)
         result.src = `/api/docs/${pageId}/images/${id}`
       }
       return [result]
+    }
+    if (block.type === "embed" && uploads && pageId && uploads.embeds.size < MAX_DOC_EMBEDS) {
+      const id = compactId(block.id)
+      const url = htmlUpload((block.embed as { url?: unknown } | undefined)?.url)
+      if (url && isCompactId(id)) {
+        uploads.embeds.set(id, url.origin + url.pathname)
+        return [{ kind: "html", src: `/api/docs/${pageId}/embeds/${id}`, href: inNotionHref(block, pageId) }]
+      }
     }
     if (block.type in IN_NOTION) {
       const line: BodyBlock = { kind: "inNotion", what: IN_NOTION[block.type] }
@@ -461,7 +470,7 @@ interface CachedDoc {
   /** When the read started (ms since epoch, this machine's clock). */
   readStartedAt: number
   content: DocContent
-  images?: Set<string>
+  uploads?: DocUploads
 }
 
 /** How many doc bodies the server keeps (Work Hub had 36 docs when this was built). */
@@ -488,7 +497,7 @@ export class DocCache {
     // Most recently used last, so the oldest is dropped first.
     this.entries.delete(pageId)
     this.entries.set(pageId, entry)
-    if (entry.images) rememberImages(pageId, entry.images)
+    if (entry.uploads) rememberUploads(pageId, entry.uploads)
     return entry.content
   }
 
@@ -505,19 +514,28 @@ export class DocCache {
 
 export const MAX_DOC_IMAGES = 20
 
-// Route bundles can have separate module instances. Share just the IDs of uploads in the last
-// 50 docs with uploads, including partial reads. A hit never replaces checking the live page and block.
-const server = globalThis as typeof globalThis & { scorcioDocImages?: Map<string, Set<string>> }
-const loadedImages = (server.scorcioDocImages ??= new Map())
-
-export function wasDocImage(pageId: string, blockId: string): boolean {
-  return loadedImages.get(pageId)?.has(blockId) ?? false
+export const MAX_DOC_EMBEDS = 3
+interface DocUploads {
+  images: Set<string>
+  embeds: Map<string, string>
 }
 
-function rememberImages(pageId: string, images: Set<string>) {
-  loadedImages.delete(pageId)
-  if (images.size) loadedImages.set(pageId, images)
-  if (loadedImages.size > DOC_CACHE_SIZE) loadedImages.delete(loadedImages.keys().next().value!)
+// Share only IDs and unsigned storage paths between route bundles. Recheck every live parent.
+const server = globalThis as typeof globalThis & { scorcioDocUploads?: Map<string, DocUploads> }
+const loadedUploads = (server.scorcioDocUploads ??= new Map())
+
+export function wasDocImage(pageId: string, blockId: string): boolean {
+  return loadedUploads.get(pageId)?.images.has(blockId) ?? false
+}
+
+export function docEmbedPath(pageId: string, blockId: string) {
+  return loadedUploads.get(pageId)?.embeds.get(blockId)
+}
+
+function rememberUploads(pageId: string, uploads: DocUploads) {
+  loadedUploads.delete(pageId)
+  if (uploads.images.size || uploads.embeds.size) loadedUploads.set(pageId, uploads)
+  if (loadedUploads.size > DOC_CACHE_SIZE) loadedUploads.delete(loadedUploads.keys().next().value!)
 }
 
 const docCache = new DocCache()
@@ -545,7 +563,7 @@ export async function loadDocContent(
   // Its error (e.g. 404) is the answer.
   const page = await scoped(() => readWithNotion(notion => notion.pages.retrieve({ page_id: pageId })))
   if (!isFullPage(page) || !isDocPage(page as ParentLike)) {
-    loadedImages.delete(pageId)
+    loadedUploads.delete(pageId)
     cache.delete(pageId)
     return null
   }
@@ -566,13 +584,13 @@ export async function loadDocContent(
   )
   const top = blocks.items as BlockLike[]
   const nested = await readNested(top, DOC_LIMITS, signal)
-  const images = new Set<string>()
+  const uploads: DocUploads = { images: new Set(), embeds: new Map() }
   const content: DocContent = {
-    body: mapBlocks(top, nested.children, pageId, images),
+    body: mapBlocks(top, nested.children, pageId, uploads),
     bodyTruncated: blocks.truncated || nested.truncated,
     bodyReadFailed: nested.failed,
   }
-  rememberImages(pageId, images)
-  if (!content.bodyReadFailed) cache.set(pageId, { lastEdited, readStartedAt, content, images })
+  rememberUploads(pageId, uploads)
+  if (!content.bodyReadFailed) cache.set(pageId, { lastEdited, readStartedAt, content, uploads })
   return content
 }

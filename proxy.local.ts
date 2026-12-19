@@ -1,5 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { buildCsp, createNonce, isAllowedHost, REJECTED_CSP, STATIC_SECURITY_HEADERS } from "@/lib/security"
+import {
+  isPreviewRequest,
+  PREVIEW_HEADERS,
+  buildCsp,
+  createNonce,
+  isAllowedHost,
+  REJECTED_CSP,
+  STATIC_SECURITY_HEADERS,
+} from "@/lib/security"
 
 /**
  * Runs before every request Next.js routes to the app (no matcher on purpose: static files and RSC
@@ -21,6 +29,8 @@ export function proxy(request: NextRequest) {
       },
     })
   }
+
+  if (isPreviewRequest(request)) return NextResponse.next({ headers: PREVIEW_HEADERS })
 
   const csp = buildCsp(createNonce(), process.env.NODE_ENV === "development")
 

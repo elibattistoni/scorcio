@@ -200,6 +200,22 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
       return <Table block={block} />
     case "divider":
       return <hr className="border-line" />
+    case "html":
+      return (
+        <figure className="space-y-1.5">
+          <iframe
+            title="Static HTML preview"
+            src={block.src}
+            sandbox=""
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            className="block h-[65dvh] max-h-[48rem] w-full rounded-md border border-line bg-white"
+          />
+          <figcaption>
+            <Block block={{ kind: "inNotion", what: "embed", href: block.href }} />
+          </figcaption>
+        </figure>
+      )
     case "image":
       return <DocImage key={block.src} block={block} />
     case "inNotion": {
