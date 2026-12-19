@@ -8,14 +8,33 @@ import {
 } from "@/lib/data/list-columns"
 
 describe("local List settings", () => {
-  it("fits the default headings and touch dividers at the desktop threshold without overriding saved widths", () => {
-    const layout = columnLayout(DEFAULT_COLUMNS, 704)
-    expect(layout.compact).toBe(false)
-    expect(layout.nameWidth).toBe(144)
-    expect(columnLayout(DEFAULT_COLUMNS, 703).compact).toBe(true)
-    const custom = { ...DEFAULT_COLUMNS, widths: { dependencies: 80, priority: 48 } }
+  it("reserves room for the deepest branch, an in-progress pill and the start of the name", () => {
+    expect(columnLayout(DEFAULT_COLUMNS, 955).compact).toBe(true)
+    expect(columnLayout(DEFAULT_COLUMNS, 956)).toMatchObject({ compact: false, nameWidth: 268 })
+    for (const available of [372, 390, 432, 560, 704, 799, 800, 955, 956, 1120]) {
+      const { nameWidth } = columnLayout(DEFAULT_COLUMNS, available)
+      expect(nameWidth - 82 - 97 - 8).toBeGreaterThanOrEqual(80)
+      expect(available - nameWidth).toBeGreaterThanOrEqual(104)
+    }
+    expect(columnLayout(DEFAULT_COLUMNS, 342).nameWidth).toBe(238)
+  })
+
+  it("fits a date with a four-digit year even in a narrow layout with fewer fields", () => {
+    const dates = ["created", "start", "due", "completed"] as const
+    for (const available of [390, 704, 799, 800, 956, 1120]) {
+      for (const settings of [DEFAULT_COLUMNS, { ...DEFAULT_COLUMNS, visible: [...dates] }]) {
+        const { columns, widths } = columnLayout(settings, available)
+        for (const id of dates) expect(widths[columns.indexOf(id)]).toBeGreaterThanOrEqual(88)
+      }
+    }
+  })
+
+  it("keeps explicitly chosen widths across the new thresholds", () => {
+    const custom = { ...DEFAULT_COLUMNS, taskWidth: 160, widths: { dependencies: 80, priority: 48, due: 62 } }
     for (const available of [390, 704, 1120]) {
-      const { columns, widths } = columnLayout(custom, available)
+      const { columns, widths, nameWidth } = columnLayout(custom, available)
+      expect(nameWidth).toBe(160)
+      expect(widths[columns.indexOf("due")]).toBe(62)
       expect(widths[columns.indexOf("dependencies")]).toBe(80)
       expect(widths[columns.indexOf("priority")]).toBe(48)
     }
@@ -26,7 +45,7 @@ describe("local List settings", () => {
     const saved = normalizeColumns({ order: [id], visible: [id, "due"], widths: { [id]: 212 } })
     const before = columnLayout(saved, 1200, [{ id, label: "Size" }])
     expect(before.columns).toEqual([id, "due"])
-    expect(before.widths).toEqual([212, 76])
+    expect(before.widths).toEqual([212, 88])
     expect(columnLayout(saved, 1200).columns).toEqual(["due"])
     for (const other of ["field:number:b", "field:checkbox:a%25"] as const) {
       const after = columnLayout(saved, 1200, [{ id: other, label: "Size" }])

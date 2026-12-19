@@ -5,10 +5,10 @@ export const COLUMNS = [
   { id: "type", label: "Type", width: 48 },
   { id: "dependencies", label: "Dependencies", width: 104 },
   { id: "spent", label: "Time spent", width: 76 },
-  { id: "created", label: "Created", width: 76 },
-  { id: "start", label: "Started", width: 76 },
-  { id: "due", label: "Due", width: 76 },
-  { id: "completed", label: "Done", width: 76 },
+  { id: "created", label: "Created", width: 88 },
+  { id: "start", label: "Started", width: 88 },
+  { id: "due", label: "Due", width: 88 },
+  { id: "completed", label: "Done", width: 88 },
   { id: "priority", label: "Priority", width: 64 },
   { id: "release", label: "Release", width: 100 },
   { id: "tags", label: "Tags", width: 120 },
@@ -163,28 +163,28 @@ export function columnLayout(settings: ColumnSettings, available: number, fields
   const order = settings.order.filter(id => catalog.has(id))
   for (const id of catalog.keys()) if (!order.includes(id)) order.push(id)
   const visible = new Set(settings.visible)
-  // The eight defaults share 516px at 704px, leaving Task 144px and Copy 44px.
-  // Allow for the 16px touch divider even beside the longest single-word headings.
+  // Reserve the nested branch (82px), the longest pill and gap (105px), and ~80px of name.
+  // Keep the four date defaults at 88px even when other fields shrink, to fit a four-digit year.
+  const minAutoTask = 268
   const narrowWidths: Partial<Record<ColumnId, number>> = {
     dependencies: 102,
     spent: 52,
-    due: 62,
-    created: 66,
-    start: 62,
-    completed: 62,
     priority: 62,
   }
   const desktopWidth = (id: ColumnId) =>
     settings.widths[id] ?? (available < 800 ? narrowWidths[id] : undefined) ?? catalog.get(id)!.width
   const columns = order.filter(id => visible.has(id))
   const desktopTotal = columns.reduce((sum, id) => sum + desktopWidth(id), 44)
-  const compact = available < Math.max(704, desktopTotal + 144)
+  const compact = available < Math.max(704, desktopTotal + minAutoTask)
   const widths = columns.map(id => settings.widths[id] ?? (compact ? 120 : desktopWidth(id)))
   const total = widths.reduce((a, b) => a + b, 44)
   // Clamp only the displayed width. A narrow window must not overwrite a wider saved preference.
   const maxName = Math.max(140, Math.floor(available) - (columns.length ? 104 : 44))
   const auto = compact
-    ? Math.max(140, available - Math.min(total, available < 432 ? 120 : available < 560 ? 240 : 360))
+    ? Math.min(
+        maxName,
+        Math.max(minAutoTask, available - Math.min(total, available < 432 ? 120 : available < 560 ? 240 : 360)),
+      )
     : available - total
   const nameWidth = settings.taskWidth === undefined ? Math.round(auto) : Math.min(maxName, settings.taskWidth)
   const pinned = compact || settings.taskWidth !== undefined
