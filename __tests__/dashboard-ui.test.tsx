@@ -418,6 +418,28 @@ describe("TaskList", () => {
     expect(screen.getAllByTitle("Greenhouse").length).toBeGreaterThan(0)
   })
 
+  it("reveals the focused related task in a narrow cell and keeps the offset on blur", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const row = await screen.findByTestId("row-g4")
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Blocked by" }))
+    fireEvent.click(screen.getByRole("button", { name: "Close columns" }))
+    const cell = row.querySelector<HTMLElement>('[data-column="blockedBy"]')!
+    const [first, second] = within(cell).getAllByRole("link")
+    Object.defineProperties(cell, { clientWidth: { value: 60 }, scrollWidth: { value: 300 } })
+    cell.getBoundingClientRect = () => new DOMRect(200, 0, 60, 40)
+    first.getBoundingClientRect = () => new DOMRect(200 - cell.scrollLeft, 0, 40, 40)
+    second.getBoundingClientRect = () => new DOMRect(310 - cell.scrollLeft, 0, 80, 40)
+    cell.scrollIntoView = jest.fn()
+    second.focus()
+    await waitFor(() => expect(cell.scrollLeft).toBe(110))
+    expect(cell.scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" })
+    second.blur()
+    expect(cell.scrollLeft).toBe(110)
+    first.focus()
+    await waitFor(() => expect(cell.scrollLeft).toBe(0))
+  })
+
   it("uses a calendar date for a due date two days ago", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const row = within(await screen.findByTestId("row-g2"))

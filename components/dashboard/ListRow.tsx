@@ -155,6 +155,21 @@ export function ListTable({ children }: { children: ReactNode }) {
         aria-label="Project tasks"
         tabIndex={0}
         className={styles.scroll}
+        onFocus={event => {
+          const link = event.target
+          if (!link.matches("a:focus-visible")) return
+          const cell = link.closest<HTMLElement>('[data-column="blockedBy"], [data-column="blocking"]')
+          if (!cell || cell.scrollWidth <= cell.clientWidth) return
+          // Let the browser pan the List first. The pinned Task margin can leave
+          // a focused link outside its own, narrower scroll area.
+          requestAnimationFrame(() => {
+            if (document.activeElement !== link) return
+            const bounds = cell.getBoundingClientRect()
+            const rect = link.getBoundingClientRect()
+            if (rect.left < bounds.left || rect.right > bounds.right) cell.scrollLeft += rect.left - bounds.left
+            cell.scrollIntoView({ block: "nearest", inline: "nearest" })
+          })
+        }}
         onKeyDown={event => {
           if (event.target !== event.currentTarget || event.altKey || event.metaKey || event.ctrlKey) return
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
