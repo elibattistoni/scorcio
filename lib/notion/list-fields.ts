@@ -53,17 +53,29 @@ function display(p: Property): string | undefined {
 
 /** Discover from the same Tasks query, including properties absent from its first row. */
 export function listFields(pages: PageLike[]) {
-  const fields = new Map<string, TaskField>()
+  // A full read and a delta can enumerate the same schema in different orders.
+  // Choose the same IDs before projecting any row, even across query pages.
+  const candidates = new Map<string, TaskField>()
+  for (const { properties } of pages) {
+    for (const [label, p] of Object.entries(properties)) {
+      if (reserved.has(label) || !label.trim() || !p.id || p.id.length > 128 || !/^[!-~]+$/.test(p.id)) continue
+      if (candidates.has(p.id) || typeof display(p) !== "string") continue
+      candidates.set(p.id, { id: `field:${p.type}:${encodeURIComponent(p.id)}`, label: label.slice(0, 100) })
+    }
+  }
+  const fields = new Map(
+    [...candidates.keys()]
+      .sort()
+      .slice(0, 32)
+      .map(key => [key, candidates.get(key)!]),
+  )
   const values = pages.map(({ properties }) => {
     const row: NonNullable<Task["fieldValues"]> = {}
     for (const [label, p] of Object.entries(properties)) {
-      if (reserved.has(label) || !label.trim() || !p.id || p.id.length > 128 || !/^[!-~]+$/.test(p.id)) continue
+      const field = p.id && fields.get(p.id)
+      if (!field || reserved.has(label) || !label.trim() || !field.id.startsWith(`field:${p.type}:`)) continue
       const value = display(p)
-      if (typeof value !== "string") continue
-      const id: TaskField["id"] = `field:${p.type}:${encodeURIComponent(p.id)}`
-      if (!fields.has(id) && fields.size >= 32) continue
-      fields.set(id, { id, label: label.slice(0, 100) })
-      if (value) row[id] = value.length > 256 ? value.slice(0, 255) + "…" : value
+      if (typeof value === "string" && value) row[field.id] = value.length > 256 ? value.slice(0, 255) + "…" : value
     }
     return row
   })

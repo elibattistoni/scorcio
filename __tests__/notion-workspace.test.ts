@@ -711,11 +711,16 @@ describe("readWorkspace", () => {
     expect(fields("Size", "a", "select")[0].id).not.toBe(fields("Size")[0].id)
     expect(fields("Size", "a", "files")).toEqual([])
     const many = Object.fromEntries(
-      Array.from({ length: 40 }, (_, i) => [String(i), { id: String(i), type: "number", number: i }]),
+      Array.from({ length: 40 }, (_, i) => [`Field ${i}`, { id: String(i), type: "number", number: i }]),
     )
     const result = listFields([taskPage(many)])
     expect(result.taskFields).toHaveLength(32)
     expect(Object.keys(result.values[0])).toHaveLength(32)
+    const reversed = Object.fromEntries(Object.entries(many).reverse())
+    expect(listFields([taskPage(reversed)])).toEqual(result)
+    const full = listFields([taskPage({ "Field 9": many["Field 9"] }), taskPage(reversed)])
+    expect(full.taskFields).toEqual(result.taskFields)
+    expect(full.values[1]).toEqual(result.values[0])
   })
 
   it("reads every page on the first project check after five minutes", async () => {
