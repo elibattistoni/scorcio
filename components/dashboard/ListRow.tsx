@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { formatDateTime, formatMinutes, listDate } from "@/lib/data/format"
 import { isOpen, isOverdue, openBlockers } from "@/lib/data/tasks"
 import type { Task } from "@/lib/data/types"
@@ -231,6 +231,49 @@ function ListDate({
   )
 }
 
+function PullRequestLink({ url }: { url: string }) {
+  if (!/^https?:\/\//i.test(url)) return null
+  let target: URL
+  try {
+    target = new URL(url)
+  } catch {
+    return null
+  }
+  if (target.username || target.password) return null
+  const number = target.hostname === "github.com" && target.pathname.match(/^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/)?.[1]
+  return (
+    <a className="text-link hover:underline" href={target.href} title={target.href} target="_blank" rel="noreferrer">
+      {number ? `PR #${number}` : target.host}
+    </a>
+  )
+}
+
+function RelatedTasks({ ids, byId, partial }: { ids: string[]; byId: Map<string, Task>; partial?: boolean }) {
+  return (
+    <>
+      {ids.map((id, index) => {
+        const related = byId.get(id)
+        // Current project IDs, older numbered tasks and legacy T numbers.
+        const code = related?.name.match(/^(?:[A-Z][A-Z0-9]*-|T)?\d+(?=\s*[·—–]|$)/i)?.[0]
+        return (
+          <Fragment key={id}>
+            {index > 0 && ", "}
+            {related ? (
+              <TaskLink taskId={id} className="text-link hover:underline">
+                <span title={related.name}>{code ?? `Task ${index + 1}`}</span>
+                <span className="sr-only"> {related.name}</span>
+              </TaskLink>
+            ) : (
+              "Unavailable task"
+            )}
+          </Fragment>
+        )
+      })}
+      {partial && " (incomplete)"}
+    </>
+  )
+}
+
 interface ListRowProps {
   task: Task
   byId: Map<string, Task>
@@ -262,7 +305,6 @@ export function ListRow({
   const dueToday = isOpen(task) && task.due === today
   const blocked = openBlockers(task, byId).length
   const blocking = task.blocking.length
-  const relationNames = (ids: string[]) => ids.map(id => byId.get(id)?.name ?? "Unavailable task").join(", ")
   const spent = task.timeSpentMin ? formatMinutes(task.timeSpentMin) : ""
   return (
     <div data-testid={`row-${task.id}`} className={`group ${styles.row}`}>
@@ -376,30 +418,12 @@ export function ListRow({
             tags: task.tags.join(", "),
             lastEdited: <ListDate label="Last edited" value={task.lastEdited} today={today} />,
             branch: task.branch,
-            prLink:
-              task.prLink &&
-              (/^https?:\/\//i.test(task.prLink) ? (
-                <a href={task.prLink} target="_blank" rel="noreferrer">
-                  {task.prLink}
-                </a>
-              ) : (
-                task.prLink
-              )),
-            parent: task.parentId ? relationNames([task.parentId]) : null,
+            prLink: task.prLink && <PullRequestLink url={task.prLink} />,
+            parent: task.parentId ? (byId.get(task.parentId)?.name ?? "Unavailable task") : null,
             subtasks: columns.includes("subtasks") ? childTasks.map(t => t.name).join(", ") : null,
-            blockedBy: (
-              <>
-                {relationNames(task.blockedBy)}
-                {task.blockedByTruncated ? " (incomplete)" : ""}
-              </>
-            ),
-            blocking: (
-              <>
-                {relationNames(task.blocking)}
-                {task.blockingTruncated ? " (incomplete)" : ""}
-              </>
-            ),
-            estimate: task.estimateHours ?? null,
+            blockedBy: <RelatedTasks ids={task.blockedBy} byId={byId} partial={task.blockedByTruncated} />,
+            blocking: <RelatedTasks ids={task.blocking} byId={byId} partial={task.blockingTruncated} />,
+            estimate: task.estimateHours == null ? null : formatMinutes(Math.round(task.estimateHours * 60)),
           }}
         />
         <CopyLinkButton

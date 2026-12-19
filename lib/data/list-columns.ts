@@ -19,7 +19,7 @@ export const COLUMNS = [
   { id: "subtasks", label: "Subtasks", width: 180 },
   { id: "blockedBy", label: "Blocked by", width: 180 },
   { id: "blocking", label: "Blocking", width: 180 },
-  { id: "estimate", label: "Estimate (h)", width: 100 },
+  { id: "estimate", label: "Estimate", width: 100 },
 ] as const
 export type BuiltinId = (typeof COLUMNS)[number]["id"]
 export type ColumnId = BuiltinId | TaskField["id"]

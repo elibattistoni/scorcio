@@ -311,6 +311,33 @@ describe("TaskList", () => {
     expect(screen.queryByText("#security")).not.toBeInTheDocument()
   })
 
+  it("shows compact PR and related task links, duration estimates and missing relation markers", async () => {
+    const data = await createDemoSource().loadWorkspace()
+    const task = (id: string) => data.tasks.find(t => t.id === id)!
+    task("g1").name = "GP-52 · Prototype"
+    task("g1").estimateHours = 1.75
+    task("g4").name = "T92 — Review"
+    task("g4").blockedBy.push("missing")
+    task("g4").blockedByTruncated = true
+    task("g4").prLink = "javascript:alert(1)"
+    task("g4").estimateHours = 0
+    renderWithData(<TaskList projectId="garden" />, fixedSource(data))
+    await screen.findByTestId("list-header")
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    for (const name of ["PR link", "Estimate", "Blocked by", "Blocking"]) {
+      fireEvent.click(screen.getByRole("checkbox", { name }))
+    }
+    const first = within(screen.getByTestId("row-g1"))
+    const last = within(screen.getByTestId("row-g4"))
+    expect(first.getByRole("link", { name: "PR #14" })).toHaveAttribute("href", task("g1").prLink)
+    expect(first.getByRole("link", { name: /^T92/ })).toHaveAttribute("href", "/?task=g4")
+    expect(last.getByRole("link", { name: /^GP-52/ })).toHaveAttribute("href", "/?task=g1")
+    expect(last.getByText(/Unavailable task/)).toHaveTextContent("(incomplete)")
+    expect(last.queryByText(/javascript/)).toBeNull()
+    expect(first.getByText("1 h 45 min")).toBeInTheDocument()
+    expect(last.getByText("0 min")).toBeInTheDocument()
+  })
+
   it("uses a calendar date for a due date two days ago", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const row = within(await screen.findByTestId("row-g2"))
