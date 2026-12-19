@@ -13,6 +13,9 @@ import { DocWindow } from "@/components/dashboard/DocWindow"
 import { DataProvider } from "@/components/dashboard/DataProvider"
 import { ViewOptionsProvider } from "@/components/dashboard/ViewOptions"
 import { SourceProvider } from "@/components/sources/SourceContext"
+import { addDays } from "@/lib/data/tasks"
+import { currentDay } from "@/lib/data/today"
+import { formatDay } from "@/lib/data/format"
 import { createDemoSource } from "@/lib/data/demo-source"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
 import type { BodyBlock } from "@/lib/data/types"
@@ -231,6 +234,11 @@ describe("TaskList", () => {
     click("Apply")
     expect(picker).toHaveValue("Compact")
     click("Reset to Standard")
+    expect(
+      Array.from(screen.getByTestId("list-header").querySelectorAll("[data-column]"), el =>
+        el.getAttribute("data-column"),
+      ),
+    ).toEqual(["type", "dependencies", "spent", "created", "start", "due", "completed", "priority"])
     expect(picker).toHaveValue("Standard")
     expect(screen.getByLabelText("Branch")).not.toBeChecked()
     expect(screen.getByLabelText("Type")).toBeChecked()
@@ -350,6 +358,16 @@ describe("TaskList", () => {
     expect(within(inProgress).getByText("Planting calendar view")).toBeInTheDocument()
     const subtasks = screen.getByRole("list", { name: "Subtasks of Planting calendar view" })
     expect(within(subtasks).getAllByRole("listitem")).toHaveLength(3)
+    for (const [id, status] of [
+      ["g1", "in progress"],
+      ["g1a", "done"],
+      ["g1b", "in progress"],
+      ["g1c", "todo"],
+    ]) {
+      const pill = within(screen.getByTestId("row-" + id)).getByText(status)
+      expect(pill.parentElement).toHaveClass("rounded-full")
+      expect(pill.closest("a")).toHaveAccessibleName(expect.stringContaining(status))
+    }
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse 3 subtasks of Planting calendar view" }))
     expect(screen.queryByRole("list", { name: "Subtasks of Planting calendar view" })).not.toBeInTheDocument()
@@ -363,12 +381,59 @@ describe("TaskList", () => {
     renderWithData(<TaskList projectId="garden" />)
     const calendar = await screen.findByTestId("row-g1")
     expect(within(calendar).getByTitle("Priority: high")).toHaveTextContent("Priority: high")
-    expect(within(calendar).getByText("Blocking 1")).toBeInTheDocument()
-    expect(within(screen.getByTestId("row-g4")).getByText("Blocked")).toBeInTheDocument()
+    expect(within(calendar).getByRole("img", { name: "Blocking 1 task" })).toBeInTheDocument()
+    expect(
+      within(screen.getByTestId("row-g4")).getByRole("img", { name: "Blocked by 3 open tasks" }),
+    ).toBeInTheDocument()
     expect(within(calendar).queryByText("3/5")).not.toBeInTheDocument()
     expect(within(calendar).queryByTitle(/^Release/)).not.toBeInTheDocument()
     expect(screen.getByText(/^Store the API key/)).toBeInTheDocument()
     expect(screen.queryByText("#security")).not.toBeInTheDocument()
+  })
+
+  it("counts only open prerequisites, all outgoing links and flags incomplete counts independently", async () => {
+    const data = await createDemoSource().loadWorkspace()
+    const task = (id: string) => data.tasks.find(t => t.id === id)!
+    task("g11").blockedBy.push("g1a") // done
+    task("g11").blockedByTruncated = true
+    task("g11").blockingTruncated = true
+    task("g1c").blockedByTruncated = true // only known blocker is done
+    task("g1c").blockingTruncated = true
+    renderWithData(<TaskList projectId="garden" />, fixedSource(data))
+    const row = within(await screen.findByTestId("row-g11"))
+    for (const [name, count] of [
+      ["Blocked by at least 1 open task", "1+"],
+      ["Blocking at least 2 tasks", "2+"],
+    ]) {
+      const icon = row.getByRole("img", { name })
+      expect(icon).toHaveAttribute("title", name)
+      expect(icon).toHaveTextContent(count)
+      expect(icon.querySelector("circle")).toBeTruthy()
+    }
+    const unknown = within(screen.getByTestId("row-g1c"))
+    expect(unknown.getAllByRole("img", { name: /unknown number/ }).map(el => el.textContent)).toEqual(["?", "?"])
+    expect(screen.getByTestId("row-g2").querySelector('[data-column="dependencies"]')).toHaveTextContent(/^$/)
+  })
+
+  it("shows calendar days for adjacent dates and includes a different year", async () => {
+    const data = await createDemoSource().loadWorkspace()
+    const year = Number(currentDay().slice(0, 4))
+    const prior = `${year - 1}-12-19`
+    Object.assign(
+      data.tasks.find(t => t.id === "g1")!,
+      {
+        created: prior + "T09:30:00",
+        start: currentDay() + "T08:00:00",
+        due: currentDay(),
+        completed: addDays(currentDay(), -1),
+      },
+    )
+    renderWithData(<TaskList projectId="garden" />, fixedSource(data))
+    const row = await screen.findByTestId("row-g1")
+    const dates = Array.from(row.querySelectorAll("time"))
+    expect(dates).toHaveLength(4)
+    expect(dates[0]).toHaveTextContent(`19 Dec ${year - 1}`)
+    for (const date of dates) expect(date.textContent).toBe(formatDay(date.dateTime, year))
   })
 
   it("shows compact PR and related task links, duration estimates and missing relation markers", async () => {
@@ -462,9 +527,9 @@ describe("TaskList", () => {
       "Type",
       "Dependencies",
       "Time spent",
-      "Due",
       "Created",
       "Started",
+      "Due",
       "Done",
       "Priority",
     ]) {
@@ -500,12 +565,14 @@ describe("TaskList", () => {
     renderWithData(<TaskList projectId="garden" />)
     const row = within(await screen.findByTestId("row-g1b"))
     const due = row.getByRole("button", { name: /^Due / })
-    expect(due).toHaveTextContent("Tomorrow")
+    const date = due.querySelector("time")!
+    const label = formatDay(date.dateTime, Number(currentDay().slice(0, 4)))
+    expect(date.textContent).toBe(label)
     expect(due.closest("a")).toBeNull()
     fireEvent.click(due)
     expect(due).toHaveTextContent(/^Due \d{1,2} \w{3} \d{4}$/)
     fireEvent.click(due)
-    expect(due).toHaveTextContent("Tomorrow")
+    expect(date.textContent).toBe(label)
     const created = row.getByRole("button", { name: /^Created at / })
     fireEvent.click(created)
     expect(created).toHaveTextContent(/09:30$/)
@@ -622,11 +689,13 @@ describe("TaskList", () => {
     const { unmount } = renderWithData(<TaskList projectId="garden" />)
     const started = await screen.findByTestId("row-g1")
     expect(within(started).getByTitle(/^Started \d{1,2} \w{3} \d{4}, 09:10$/)).toHaveTextContent(
-      /^Started [A-Z][a-z]{2}$/,
+      /^Started \d{1,2} [A-Z][a-z]{2}( \d{4})?$/,
     )
     expect(within(started).queryByTitle(/^Done/)).not.toBeInTheDocument()
     const done = screen.getByTestId("row-g1a")
-    expect(within(done).getByTitle(/^Done \d{1,2} \w{3} \d{4}, 16:30$/)).toHaveTextContent(/^Done [A-Z][a-z]{2}$/)
+    expect(within(done).getByTitle(/^Done \d{1,2} \w{3} \d{4}, 16:30$/)).toHaveTextContent(
+      /^Done \d{1,2} [A-Z][a-z]{2}( \d{4})?$/,
+    )
     unmount()
     renderWithData(<Dashboard />)
     await screen.findAllByTestId("row-g1")

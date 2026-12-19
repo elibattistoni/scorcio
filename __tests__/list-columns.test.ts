@@ -36,7 +36,7 @@ describe("local List settings", () => {
     const after = columnLayout(saved, 1200, [{ id, label: "Volume" }])
     expect(after.catalog.get(id)?.label).toBe("Volume")
     expect(after.widths).toEqual(before.widths)
-    expect(columnLayout(DEFAULT_COLUMNS, 390, [{ id, label: "Size" }]).columns[0]).toBe("due")
+    expect(columnLayout(DEFAULT_COLUMNS, 390, [{ id, label: "Size" }]).columns[0]).toBe("type")
   })
 
   it("limits manual Task width without losing the wider saved preference", () => {
@@ -94,15 +94,41 @@ describe("local List settings", () => {
     expect(settings.visible).toEqual(["due"])
     expect(settings.widths).toEqual({ due: 640, type: 40 })
   })
-  it("shares the compact Due-first order with controls and materializes an explicit reorder", () => {
-    const compact = columnLayout(DEFAULT_COLUMNS, 390)
-    expect(compact.order[0]).toBe("due")
-    expect(compact.columns[0]).toBe("due")
-    const reordered = { ...DEFAULT_COLUMNS, order: [...compact.order] }
-    ;[reordered.order[1], reordered.order[2]] = [reordered.order[2], reordered.order[1]]
-    expect(columnLayout(reordered, 390).columns.slice(0, 3)).toEqual(["due", "dependencies", "type"])
-    expect(columnLayout(reordered, 1440).columns.slice(0, 3)).toEqual(["due", "dependencies", "type"])
-    expect(columnLayout(DEFAULT_COLUMNS, 1440).columns[0]).toBe("type")
+  it("keeps the Standard dates in lifecycle order at all widths and honors a custom order", () => {
+    const dates = ["created", "start", "due", "completed"]
+    const custom = normalizeColumns({ order: ["due", "completed", "created", "start"], visible: dates })
+    for (const width of [390, 704, 1440]) {
+      const layout = columnLayout(DEFAULT_COLUMNS, width)
+      expect(layout.columns.filter(id => dates.includes(id))).toEqual(dates)
+      expect(layout.columns).toEqual(layout.order.filter(id => DEFAULT_COLUMNS.visible.includes(id)))
+      expect(columnLayout(custom, width).columns).toEqual(["due", "completed", "created", "start"])
+    }
+  })
+
+  it("upgrades untouched defaults once and preserves hidden discoveries and deliberate choices", () => {
+    const visible = ["type", "dependencies", "spent", "due", "created", "start", "completed", "priority"]
+    const order = [...visible, ...DEFAULT_COLUMNS.order.slice(8)]
+    const old = { visible, order, widths: {} }
+    const projects = {
+      untouched: { ...old, order: [...order, "field:number:bonus"] },
+      resized: { ...old, widths: { due: 108 } },
+      pinned: { ...old, taskWidth: 250 },
+      hidden: { ...old, visible: visible.slice(1) },
+      reordered: { ...old, order: [...order].reverse() },
+    }
+    const layouts = [{ name: "My dates", settings: projects.reordered }]
+    const store = readColumns(JSON.stringify({ version: 1, global: old, projects, layouts }))
+    expect(store.global).toEqual(DEFAULT_COLUMNS)
+    expect(store.projects).toEqual({
+      ...projects,
+      untouched: { ...DEFAULT_COLUMNS, order: [...DEFAULT_COLUMNS.order, "field:number:bonus"] },
+    })
+    expect(store.layouts).toEqual(layouts)
+    expect(readColumns(JSON.stringify({ ...store, global: old })).global).toEqual(old)
+    const snapshot = { name: "Original", settings: old }
+    const saved = readColumns(JSON.stringify({ version: 1, projects: { garden: old }, layouts: [snapshot] }))
+    expect(saved.layouts).toEqual([snapshot])
+    expect(saved.projects.garden).toEqual(old)
   })
 
   it("allows every optional field to be hidden and isolates project overrides", () => {

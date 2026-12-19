@@ -1,12 +1,12 @@
 "use client"
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { formatDateTime, formatMinutes, listDate } from "@/lib/data/format"
+import { formatDateTime, formatDay, formatMinutes, listDate } from "@/lib/data/format"
 import { isOpen, isOverdue, openBlockers } from "@/lib/data/tasks"
 import type { Task } from "@/lib/data/types"
 import { CopyLinkButton } from "./CopyLinkButton"
 import { useReadyData } from "./DataProvider"
-import { DependencyBadge, PriorityFlag, STATUS_STYLE, TypeIcon } from "./TaskBits"
+import { BlockedIcon, PriorityFlag, StatusPill, TypeIcon } from "./TaskBits"
 import { TaskLink, useTaskHref } from "./TaskLink"
 import styles from "./TaskList.module.css"
 
@@ -193,18 +193,19 @@ function ListDate({
   label,
   value,
   today,
-  past,
+  relative,
   className,
 }: {
   label: string
   value: string | null
   today: string
-  past?: "weekday" | "date"
+  relative?: boolean
   className?: string
 }) {
   const [expanded, setExpanded] = useState(false)
   if (!value) return <span />
   const full = formatDateTime(value)
+  const short = relative ? listDate(value, today) : formatDay(value, Number(today.slice(0, 4)))
   return (
     <button
       type="button"
@@ -215,8 +216,36 @@ function ListDate({
       onClick={() => setExpanded(!expanded)}
     >
       <span className="sr-only">{label} </span>
-      <time dateTime={value}>{expanded ? full : listDate(value, today, past)}</time>
+      <time dateTime={value}>{expanded ? full : short}</time>
     </button>
+  )
+}
+
+function DependencyCount({
+  count,
+  partial,
+  blocking = false,
+}: {
+  count: number
+  partial: boolean
+  blocking?: boolean
+}) {
+  if (!count && !partial) return null
+  const label = blocking ? "Blocking" : "Blocked by"
+  const noun = blocking ? "task" : "open task"
+  const description = count
+    ? `${label} ${partial ? "at least " : ""}${count} ${noun}${count === 1 ? "" : "s"}`
+    : `${label} an unknown number of ${noun}s (incomplete list)`
+  return (
+    <span
+      role="img"
+      aria-label={description}
+      title={description}
+      className={blocking ? "text-(--blocking-fg)" : "text-(--danger-fg)"}
+    >
+      <BlockedIcon />
+      {count ? `${count}${partial ? "+" : ""}` : "?"}
+    </span>
   )
 }
 
@@ -269,23 +298,13 @@ interface ListRowProps {
   task: Task
   byId: Map<string, Task>
   childTasks?: readonly Task[]
-  nested?: boolean
   dimmed?: boolean
   expanded?: boolean
   subtaskCount?: number
   onToggle?: () => void
 }
 
-export function ListRow({
-  task,
-  byId,
-  nested,
-  dimmed,
-  expanded,
-  subtaskCount = 0,
-  onToggle,
-  childTasks = [],
-}: ListRowProps) {
+export function ListRow({ task, byId, dimmed, expanded, subtaskCount = 0, onToggle, childTasks = [] }: ListRowProps) {
   const { today } = useReadyData()
   const {
     layout: { columns },
@@ -301,37 +320,34 @@ export function ListRow({
     <div data-testid={`row-${task.id}`} className={`group ${styles.row}`}>
       <div className={styles.task}>
         <div className={styles.identity}>
-          {nested && <span aria-hidden className={styles.indent} />}
-          {expanded !== undefined && (
-            <button
-              type="button"
-              onClick={onToggle}
-              aria-expanded={expanded}
-              aria-label={`${expanded ? "Collapse" : "Expand"} ${count} of ${task.name}`}
-              className="grid size-7 shrink-0 place-items-center rounded text-muted hover:bg-hover pointer-coarse:size-11"
-            >
-              <svg
-                aria-hidden
-                viewBox="0 0 16 16"
-                className={`size-3.5 ${expanded ? "rotate-90" : ""}`}
-                fill="currentColor"
+          <div className={styles.branch}>
+            {subtaskCount > 0 && expanded !== false && <span aria-hidden />}
+            {expanded !== undefined && (
+              <button
+                type="button"
+                onClick={onToggle}
+                aria-expanded={expanded}
+                aria-label={`${expanded ? "Collapse" : "Expand"} ${count} of ${task.name}`}
+                className="relative grid size-7 place-items-center rounded text-muted hover:bg-hover pointer-coarse:h-11 pointer-coarse:before:absolute pointer-coarse:before:inset-y-0 pointer-coarse:before:right-0 pointer-coarse:before:w-11"
               >
-                <path d="M6.5 3.5 11 8l-4.5 4.5Z" />
-              </svg>
-            </button>
-          )}
+                <svg
+                  aria-hidden
+                  viewBox="0 0 16 16"
+                  className={`size-3.5 ${expanded ? "rotate-90" : ""}`}
+                  fill="currentColor"
+                >
+                  <path d="M6.5 3.5 11 8l-4.5 4.5Z" />
+                </svg>
+              </button>
+            )}
+          </div>
           <TaskLink
             taskId={task.id}
-            className={`block min-w-0 py-2 text-sm pointer-coarse:py-3 ${dimmed ? "text-muted" : ""}`}
+            className={`flex min-w-0 items-center gap-2 py-2 text-sm pointer-coarse:py-3 ${dimmed ? "text-muted" : ""}`}
           >
-            <span
-              title={`Status: ${task.status}`}
-              className={`mr-2 inline-block size-2.5 rounded-full ${STATUS_STYLE[task.status].dot}`}
-            >
-              <span className="sr-only">{task.status}</span>
-            </span>
+            <StatusPill status={task.status} />
             <span title={task.name}>{task.name}</span>
-            {expanded === false && <span className="ml-2 text-xs text-muted">({subtaskCount})</span>}
+            {expanded === false && <span className="text-xs text-muted">({subtaskCount})</span>}
           </TaskLink>
         </div>
       </div>
@@ -353,12 +369,8 @@ export function ListRow({
             ),
             dependencies: (
               <span className={styles.dependencies}>
-                <DependencyBadge
-                  blockedByOpen={blocked}
-                  blockingCount={blocking}
-                  blockedByPartial={task.blockedByTruncated}
-                  blockingPartial={task.blockingTruncated}
-                />
+                <DependencyCount count={blocked} partial={task.blockedByTruncated} />
+                <DependencyCount count={blocking} partial={task.blockingTruncated} blocking />
               </span>
             ),
             spent: (
@@ -380,7 +392,6 @@ export function ListRow({
               <ListDate
                 label={overdue ? "Overdue" : "Due"}
                 value={task.due}
-                past="date"
                 today={today}
                 className={
                   overdue ? "font-medium text-(--danger-fg)" : dueToday ? "font-medium text-(--blocking-fg)" : undefined
@@ -407,7 +418,7 @@ export function ListRow({
 
             release: task.release,
             tags: task.tags.join(", "),
-            lastEdited: <ListDate label="Last edited" value={task.lastEdited} today={today} />,
+            lastEdited: <ListDate relative label="Last edited" value={task.lastEdited} today={today} />,
             branch: task.branch,
             prLink: task.prLink && <PullRequestLink url={task.prLink} />,
             parent: task.parentId ? (byId.get(task.parentId)?.name ?? "Unavailable task") : null,

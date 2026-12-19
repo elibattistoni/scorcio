@@ -381,7 +381,7 @@ export function ColumnHeading({
           const target = layout.columns[layout.columns.indexOf(id) + (e.key === "ArrowLeft" ? -1 : 1)]
           if (target) move(id, target)
         }}
-        className="h-full min-w-0 flex-1 cursor-grab select-none active:cursor-grabbing overflow-hidden rounded py-1 text-center text-ellipsis wrap-normal hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-pressed:bg-selected"
+        className="h-full min-w-0 flex-1 cursor-grab select-none active:cursor-grabbing overflow-hidden rounded py-1 text-left text-ellipsis wrap-normal hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 aria-pressed:bg-selected"
       >
         {label}
       </button>

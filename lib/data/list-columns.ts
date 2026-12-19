@@ -5,9 +5,9 @@ export const COLUMNS = [
   { id: "type", label: "Type", width: 48 },
   { id: "dependencies", label: "Dependencies", width: 104 },
   { id: "spent", label: "Time spent", width: 76 },
-  { id: "due", label: "Due", width: 76 },
   { id: "created", label: "Created", width: 76 },
   { id: "start", label: "Started", width: 76 },
+  { id: "due", label: "Due", width: 76 },
   { id: "completed", label: "Done", width: 76 },
   { id: "priority", label: "Priority", width: 64 },
   { id: "release", label: "Release", width: 100 },
@@ -111,19 +111,40 @@ function readLayouts(value: unknown): NamedLayout[] {
 export interface ColumnStore {
   layouts: NamedLayout[]
   version: 1
+  standardRevision: 2
   global: ColumnSettings
   projects: Record<string, ColumnSettings>
 }
 export function readColumns(raw: string | null): ColumnStore {
-  const empty: ColumnStore = { version: 1, global: DEFAULT_COLUMNS, projects: {}, layouts: [] }
+  const empty: ColumnStore = { version: 1, standardRevision: 2, global: DEFAULT_COLUMNS, projects: {}, layouts: [] }
   try {
     const data = JSON.parse(raw ?? "null")
     if (data?.version !== 1) return empty
+    // A v1 store includes Standard even when only a different project's layout was edited.
+    // Upgrade only its exact old signature. On the next save, mark the store so an intentional
+    // return to the old order (including applying a named snapshot) survives every reload.
+    const layouts = readLayouts(data.layouts)
+    const previous = ["type", "dependencies", "spent", "due", "created", "start", "completed", "priority"]
+    function readActive(value: unknown) {
+      const settings = normalizeColumns(value)
+      if (
+        data.standardRevision === undefined &&
+        settings.visible.length === previous.length &&
+        previous.every((id, i) => settings.visible[i] === id && settings.order[i] === id) &&
+        DEFAULT_COLUMNS.order.slice(previous.length).every((id, i) => settings.order[i + previous.length] === id) &&
+        settings.taskWidth === undefined &&
+        !Object.keys(settings.widths).length &&
+        !layouts.some(layout => matchesLayout(settings, layout.settings))
+      ) {
+        return { ...DEFAULT_COLUMNS, order: [...DEFAULT_COLUMNS.order, ...settings.order.slice(COLUMNS.length)] }
+      }
+      return settings
+    }
     const projects: Record<string, ColumnSettings> = Object.create(null)
     if (data.projects && typeof data.projects === "object" && !Array.isArray(data.projects)) {
-      for (const [id, settings] of Object.entries(data.projects)) projects[id] = normalizeColumns(settings)
+      for (const [id, settings] of Object.entries(data.projects)) projects[id] = readActive(settings)
     }
-    return { version: 1, global: normalizeColumns(data.global), projects, layouts: readLayouts(data.layouts) }
+    return { ...empty, global: readActive(data.global), projects, layouts }
   } catch {
     return empty
   }
@@ -139,8 +160,8 @@ export function columnLayout(settings: ColumnSettings, available: number, fields
     }
   }
   // Keep unavailable IDs in storage, but never let them contribute widths or grid tracks.
-  const active = settings.order.filter(id => catalog.has(id))
-  for (const id of catalog.keys()) if (!active.includes(id)) active.push(id)
+  const order = settings.order.filter(id => catalog.has(id))
+  for (const id of catalog.keys()) if (!order.includes(id)) order.push(id)
   const visible = new Set(settings.visible)
   // The eight defaults share 516px at 704px, leaving Task 144px and Copy 44px.
   // Allow for the 16px touch divider even beside the longest single-word headings.
@@ -155,13 +176,9 @@ export function columnLayout(settings: ColumnSettings, available: number, fields
   }
   const desktopWidth = (id: ColumnId) =>
     settings.widths[id] ?? (available < 800 ? narrowWidths[id] : undefined) ?? catalog.get(id)!.width
-  const desktopTotal = active.filter(id => visible.has(id)).reduce((sum, id) => sum + desktopWidth(id), 44)
-  const compact = available < Math.max(704, desktopTotal + 144)
-  const order =
-    compact && DEFAULT_COLUMNS.order.every((id, i) => active[i] === id)
-      ? ["due" as ColumnId, ...active.filter(id => id !== "due")]
-      : active
   const columns = order.filter(id => visible.has(id))
+  const desktopTotal = columns.reduce((sum, id) => sum + desktopWidth(id), 44)
+  const compact = available < Math.max(704, desktopTotal + 144)
   const widths = columns.map(id => settings.widths[id] ?? (compact ? 120 : desktopWidth(id)))
   const total = widths.reduce((a, b) => a + b, 44)
   // Clamp only the displayed width. A narrow window must not overwrite a wider saved preference.
