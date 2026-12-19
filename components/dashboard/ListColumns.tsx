@@ -273,17 +273,25 @@ export function ColumnsButton({ cancelMove }: { cancelMove: () => void }) {
               </label>
             ))}
           </div>
-          <div className="grid gap-0.5 border-t border-line pt-1">
-            <span className="px-2 py-0.5 text-muted">
-              {controller.overridden ? "Project settings" : "Global settings"}
-            </span>
-            <button type="button" className={actionClass} onClick={controller.saveGlobal}>
-              Save as global defaults
-            </button>
+          <div className="grid gap-1 border-t border-line pt-1">
+            <p className="px-2 py-1 text-muted">
+              {controller.overridden
+                ? "This project has its own layout."
+                : "This project follows the default. Changes apply here only."}
+            </p>
             {controller.overridden && (
-              <button type="button" className={actionClass} onClick={controller.useGlobal}>
-                Use global settings
-              </button>
+              <>
+                <button type="button" className={actionClass} onClick={controller.useGlobal}>
+                  Follow the default
+                  <span className="block text-muted">Replace this project’s settings with the shared default.</span>
+                </button>
+                <button type="button" className={actionClass} onClick={controller.saveGlobal}>
+                  Set as default
+                  <span className="block text-muted">
+                    Use this layout here and in all projects without their own layout.
+                  </span>
+                </button>
+              </>
             )}
           </div>
         </div>

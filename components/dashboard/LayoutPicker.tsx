@@ -1,7 +1,15 @@
 "use client"
 
 import { useRef, useState } from "react"
-import { STARTERS, validName, type ColumnSettings, type NamedLayout } from "@/lib/data/list-columns"
+import { Select } from "./Select"
+import {
+  DEFAULT_COLUMNS,
+  matchesLayout,
+  STARTERS,
+  validName,
+  type ColumnSettings,
+  type NamedLayout,
+} from "@/lib/data/list-columns"
 
 interface Props {
   layouts: NamedLayout[]
@@ -15,7 +23,9 @@ const control =
 const button = control + " enabled:hover:bg-hover disabled:opacity-50"
 
 export function LayoutPicker({ layouts, saveLayouts, settings, apply }: Props) {
-  const [selected, setSelected] = useState("")
+  const [pending, setPending] = useState("")
+  const current = [...STARTERS, ...layouts].find(layout => matchesLayout(settings, layout.settings))
+  const selected = pending || current?.name || ""
   const [action, setAction] = useState<"save" | "rename" | "remove" | null>(null)
   const [draft, setDraft] = useState("")
   const [message, setMessage] = useState("")
@@ -26,7 +36,7 @@ export function LayoutPicker({ layouts, saveLayouts, settings, apply }: Props) {
   const valid = validName(name, action === "rename" ? layouts.filter(l => l !== custom) : layouts)
 
   function finish(next: string, notice: string) {
-    setSelected(next)
+    setPending(next)
     setMessage(notice)
     setAction(null)
     picker.current?.focus()
@@ -34,15 +44,19 @@ export function LayoutPicker({ layouts, saveLayouts, settings, apply }: Props) {
 
   return (
     <div className="grid gap-1 border-b border-line pb-1.5 text-xs wrap-anywhere">
+      <p className="px-1 text-muted">
+        Current layout ·{" "}
+        <strong className="font-medium text-neutral-900 dark:text-neutral-100">{current?.name ?? "Custom"}</strong>
+      </p>
       <div className="flex gap-2">
-        <select
+        <Select
           ref={picker}
           aria-label="List layout"
-          className={control + " min-w-0 flex-1"}
+          className="min-w-0 flex-1 [&>select]:w-full [&>select]:truncate [&>select]:text-xs pointer-coarse:[&>select]:min-h-11"
           value={choice?.name ?? ""}
           onChange={e => finish(e.target.value, "")}
         >
-          <option value="">Choose a layout</option>
+          {!current && <option value="">Custom</option>}
           {layouts.length > 0 && (
             <optgroup label="Saved layouts">
               {layouts.map(l => (
@@ -57,15 +71,15 @@ export function LayoutPicker({ layouts, saveLayouts, settings, apply }: Props) {
               <option key={l.name}>{l.name}</option>
             ))}
           </optgroup>
-        </select>
+        </Select>
         <button
           type="button"
           className={button}
-          disabled={!choice}
+          disabled={!choice || choice === current}
           onClick={() => {
             if (!choice) return
             apply(choice.settings)
-            finish(choice.name, `Applied ${choice.name} to this project.`)
+            finish("", `Applied ${choice.name} to this project.`)
           }}
         >
           Apply
@@ -83,6 +97,17 @@ export function LayoutPicker({ layouts, saveLayouts, settings, apply }: Props) {
             }}
           >
             Save current layout
+          </button>
+          <button
+            type="button"
+            className="rounded px-1 py-1 text-link hover:bg-hover disabled:text-muted pointer-coarse:min-h-11"
+            disabled={current?.name === "Standard"}
+            onClick={() => {
+              apply(DEFAULT_COLUMNS)
+              finish("", "Reset this project to Standard.")
+            }}
+          >
+            Reset to Standard
           </button>
           {custom && (
             <>
@@ -154,7 +179,8 @@ export function LayoutPicker({ layouts, saveLayouts, settings, apply }: Props) {
           </div>
         </form>
       )}
-      <p className="text-muted empty:hidden" role="status">
+      <p className="px-1 text-muted">Saved layouts are copies you can use across projects in this browser.</p>
+      <p className="sr-only" role="status">
         {message}
       </p>
     </div>

@@ -72,6 +72,23 @@ export const STARTERS = [
   starter("Planning", ["dependencies", "due", "priority", "release", "estimate"]),
 ]
 
+/** Discovery appends hidden fields to old layouts. That alone doesn't mean the user edited them. */
+export function matchesLayout(a: ColumnSettings, b: ColumnSettings) {
+  const fullOrder = (first: ColumnSettings, second: ColumnSettings) => [
+    ...first.order,
+    ...second.order.filter(id => !first.order.includes(id)),
+  ]
+  const order = fullOrder(b, a)
+  return (
+    a.taskWidth === b.taskWidth &&
+    a.visible.length === b.visible.length &&
+    a.visible.every(id => b.visible.includes(id)) &&
+    fullOrder(a, b).every((id, i) => order[i] === id) &&
+    Object.keys(a.widths).length === Object.keys(b.widths).length &&
+    Object.entries(a.widths).every(([id, width]) => b.widths[id as ColumnId] === width)
+  )
+}
+
 export function validName(name: string, layouts: NamedLayout[]) {
   return (
     name.length > 0 &&

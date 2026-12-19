@@ -1,4 +1,11 @@
-import { COLUMNS, DEFAULT_COLUMNS, columnLayout, normalizeColumns, readColumns } from "@/lib/data/list-columns"
+import {
+  COLUMNS,
+  DEFAULT_COLUMNS,
+  columnLayout,
+  matchesLayout,
+  normalizeColumns,
+  readColumns,
+} from "@/lib/data/list-columns"
 
 describe("local List settings", () => {
   it("fits the default headings and touch dividers at the desktop threshold without overriding saved widths", () => {
@@ -39,6 +46,18 @@ describe("local List settings", () => {
     expect(normalizeColumns({ taskWidth: -1 }).taskWidth).toBe(140)
     expect(normalizeColumns({ taskWidth: Infinity }).taskWidth).toBeUndefined()
     expect(columnLayout(DEFAULT_COLUMNS, 1440).pinned).toBe(false)
+  })
+
+  it("matches layouts after discovery and rechecking a field, while respecting order and widths", () => {
+    const settings = normalizeColumns({
+      ...DEFAULT_COLUMNS,
+      order: [...DEFAULT_COLUMNS.order, "field:number:new"],
+      visible: [...DEFAULT_COLUMNS.visible].reverse(),
+    })
+    expect(matchesLayout(settings, DEFAULT_COLUMNS)).toBe(true)
+    expect(matchesLayout({ ...settings, taskWidth: 250 }, DEFAULT_COLUMNS)).toBe(false)
+    expect(matchesLayout({ ...settings, widths: { due: 140 } }, DEFAULT_COLUMNS)).toBe(false)
+    expect(matchesLayout({ ...settings, order: [...settings.order].reverse() }, DEFAULT_COLUMNS)).toBe(false)
   })
 
   it("reads legacy preferences and skips broken or duplicate layouts", () => {

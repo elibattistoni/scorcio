@@ -98,7 +98,6 @@
 }
 .fields > * {
   padding: 0.25rem;
-  white-space: nowrap;
 }
 .fields > button {
   text-align: left;
@@ -144,6 +143,7 @@
 }
 .row .fields > [data-column] {
   padding-block: 0;
+  white-space: nowrap;
   text-align: center;
 }
 .row .fields > [data-column] > a {
