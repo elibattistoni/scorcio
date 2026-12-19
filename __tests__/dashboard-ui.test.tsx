@@ -361,6 +361,7 @@ describe("TaskList", () => {
     renderWithData(<TaskList projectId="garden" />)
     const inProgress = await screen.findByRole("region", { name: /in progress/ })
     expect(within(inProgress).getByText("Planting calendar view")).toBeInTheDocument()
+    expect(within(inProgress).getByRole("heading").firstElementChild).toHaveClass("rounded")
     const subtasks = screen.getByRole("list", { name: "Subtasks of Planting calendar view" })
     expect(within(subtasks).getAllByRole("listitem")).toHaveLength(3)
     for (const [id, status] of [
@@ -370,7 +371,7 @@ describe("TaskList", () => {
       ["g1c", "todo"],
     ]) {
       const pill = within(screen.getByTestId("row-" + id)).getByText(status)
-      expect(pill.parentElement).toHaveClass("rounded-full")
+      expect(pill.parentElement).toHaveClass("rounded")
       expect(pill.closest("a")).toHaveAccessibleName(expect.stringContaining(status))
     }
 
@@ -386,6 +387,7 @@ describe("TaskList", () => {
     renderWithData(<TaskList projectId="garden" />)
     const calendar = await screen.findByTestId("row-g1")
     expect(within(calendar).getByTitle("Priority: high")).toHaveTextContent("Priority: high")
+    expect(within(calendar).getByText("high")).toBeInTheDocument()
     expect(within(calendar).getByRole("img", { name: "Blocking 1 task" })).toBeInTheDocument()
     expect(
       within(screen.getByTestId("row-g4")).getByRole("img", { name: "Blocked by 3 open tasks" }),

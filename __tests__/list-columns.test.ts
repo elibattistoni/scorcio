@@ -9,20 +9,32 @@ import {
 
 describe("local List settings", () => {
   it("reserves room for the deepest branch, an in-progress pill and the start of the name", () => {
-    expect(columnLayout(DEFAULT_COLUMNS, 955)).toMatchObject({ pinned: true, compact: false, nameWidth: 268 })
-    expect(columnLayout(DEFAULT_COLUMNS, 956)).toMatchObject({ pinned: false, compact: false, nameWidth: 268 })
-    for (const available of [372, 390, 432, 560, 704, 799, 800, 955, 956, 1120]) {
+    expect(columnLayout(DEFAULT_COLUMNS, 955)).toMatchObject({ pinned: true, compact: false, nameWidth: 248 })
+    expect(columnLayout(DEFAULT_COLUMNS, 956)).toMatchObject({ pinned: false, compact: false, nameWidth: 248 })
+    for (const available of [376, 390, 432, 560, 704, 799, 800, 955, 956, 1120]) {
       const { nameWidth } = columnLayout(DEFAULT_COLUMNS, available)
-      expect(nameWidth - 82 - 97 - 8).toBeGreaterThanOrEqual(80)
+      expect(nameWidth - 62 - 84 - 8).toBeGreaterThanOrEqual(80)
       expect(available - nameWidth).toBeGreaterThanOrEqual(104)
     }
-    expect(columnLayout(DEFAULT_COLUMNS, 342).nameWidth).toBe(238)
+    const phone = columnLayout(DEFAULT_COLUMNS, 342)
+    expect(phone.nameWidth).toBe(214)
+    expect(phone.widths[phone.columns.indexOf("priority")]).toBe(84)
+  })
+
+  it("caps automatic Task across layouts and leaves manual widths untouched", () => {
+    for (const settings of [DEFAULT_COLUMNS, { ...DEFAULT_COLUMNS, visible: ["priority" as const] }]) {
+      const layout = columnLayout(settings, 1800)
+      expect(layout.nameWidth).toBe(560)
+      expect(layout.widths[layout.columns.indexOf("priority")]).toBe(84)
+      expect(columnLayout({ ...settings, taskWidth: 800 }, 1800).nameWidth).toBe(800)
+      expect(columnLayout({ ...settings, taskWidth: 238 }, 342).nameWidth).toBe(238)
+    }
   })
 
   it("reveals Standard fields one at a time without resizing Task at the pinning threshold", () => {
     let previousCount = 0
-    let previousName = 268
-    for (let available = 372; available <= 1120; available++) {
+    let previousName = 248
+    for (let available = 376; available <= 1120; available++) {
       const { nameWidth, widths } = columnLayout(DEFAULT_COLUMNS, available)
       let right = nameWidth
       let count = 0

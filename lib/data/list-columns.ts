@@ -9,7 +9,7 @@ export const COLUMNS = [
   { id: "start", label: "Started", width: 88 },
   { id: "due", label: "Due", width: 88 },
   { id: "completed", label: "Done", width: 88 },
-  { id: "priority", label: "Priority", width: 64 },
+  { id: "priority", label: "Priority", width: 84 },
   { id: "release", label: "Release", width: 100 },
   { id: "tags", label: "Tags", width: 120 },
   { id: "lastEdited", label: "Last edited", width: 100 },
@@ -163,19 +163,20 @@ export function columnLayout(settings: ColumnSettings, available: number, fields
   const order = settings.order.filter(id => catalog.has(id))
   for (const id of catalog.keys()) if (!order.includes(id)) order.push(id)
   const visible = new Set(settings.visible)
-  // Reserve the nested branch (82px), the longest pill and gap (105px), and ~80px of name.
-  const minAutoTask = 268
-  // Pinning the name must not also widen every field. Keep desktop widths until the
-  // phone layout, where Type and Priority include labels beside their icons.
+  // Reserve the nested branch (62px), longest badge and gap, and ~90px of name.
+  const minAutoTask = 248
+  // Keep the desktop field widths until the phone layout, where Type gains a label.
   const compact = available < 560
   const columns = order.filter(id => visible.has(id))
-  const widths = columns.map(id => settings.widths[id] ?? (compact ? 120 : catalog.get(id)!.width))
+  const widths = columns.map(id => settings.widths[id] ?? (compact && id !== "priority" ? 120 : catalog.get(id)!.width))
   const total = widths.reduce((a, b) => a + b, 44)
   const pinned = available < 704 || available < total + minAutoTask || settings.taskWidth !== undefined
   // Give spare width to the fields until they all fit. Clamp the displayed width only,
   // leaving the saved preference intact when the window narrows.
   const maxName = Math.max(140, Math.floor(available) - (columns.length ? 104 : 44))
-  const auto = Math.max(minAutoTask, Math.round(available - total))
-  const nameWidth = pinned ? Math.min(maxName, settings.taskWidth ?? auto) : auto
+  // Stop growing Task on wide screens. On phones leave room for a label and the Columns button.
+  const autoLimit = compact && columns.length ? Math.max(140, Math.floor(available) - 128) : 560
+  const auto = Math.min(autoLimit, Math.max(minAutoTask, Math.floor(available - total)))
+  const nameWidth = Math.min(maxName, settings.taskWidth ?? auto)
   return { compact, pinned, order, columns, widths, nameWidth, maxName, catalog }
 }

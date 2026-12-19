@@ -95,7 +95,7 @@ export function TaskList({ projectId }: { projectId: string }) {
             {groups.map(g => (
               <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
                 <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">
-                  <StatusPill status={g.status} />
+                  <StatusPill compact status={g.status} />
                   <span className="text-xs text-muted tabular-nums">{g.rows.length}</span>
                 </h2>
                 <ul className={styles.tree}>
