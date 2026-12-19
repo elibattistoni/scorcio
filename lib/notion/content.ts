@@ -20,7 +20,7 @@ import { readWithNotion } from "./client"
 import { recordDiagnostic, type RecordDiagnostic } from "./diagnostics.local"
 import { paceBlockRead, type Pacer } from "./pacing"
 import { withReadSignal } from "./read-signal"
-import { compactId, DOCUMENTS_DS, TASKS_DS } from "./ids"
+import { compactId, DOCUMENTS_DS, isCompactId, TASKS_DS } from "./ids"
 import { plainText } from "./workspace"
 
 // A task's page body and page-level comments: 3 requests for a typical task (page, blocks, comments),
@@ -105,7 +105,7 @@ const TEXT_KINDS: Record<string, TextBlockKind> = {
 }
 const HEADINGS: Record<string, 1 | 2 | 3 | 4> = { heading_1: 1, heading_2: 2, heading_3: 3, heading_4: 4 }
 
-/** Blocks drawn as one line that links to them in Notion (no image proxy, no embedded frames). */
+/** Fallback for tasks and blocks the reader cannot render. */
 const IN_NOTION: Record<string, InNotionKind> = { image: "image", embed: "embed", child_page: "sub-page" }
 
 /**
@@ -172,6 +172,7 @@ export function mapBlocks(
   blocks: BlockLike[],
   children: Map<string, BlockLike[]> = new Map(),
   pageId?: string,
+  docImages?: Set<string>,
 ): BodyBlock[] {
   return blocks.flatMap((block): BodyBlock[] => {
     const value = (block[block.type] ?? {}) as {
@@ -184,7 +185,7 @@ export function mapBlocks(
       title?: string
       color?: string
     }
-    const nested = () => mapBlocks(children.get(block.id) ?? [], children, pageId)
+    const nested = () => mapBlocks(children.get(block.id) ?? [], children, pageId, docImages)
     const text = mapRichText(value.rich_text)
     const color = colorOf(value.color)
     const colored = color ? { color } : {}
@@ -197,6 +198,20 @@ export function mapBlocks(
       const level = HEADINGS[block.type]
       const heading: BodyBlock = { kind: "heading", level, text, children: nested(), ...colored }
       return [value.is_toggleable ? { ...heading, toggleable: true } : heading]
+    }
+    if (block.type === "image" && docImages && pageId) {
+      const image = block.image as { type?: string; caption?: RichTextLike[] } | undefined
+      const id = compactId(block.id)
+      const result: BodyBlock = {
+        kind: "image",
+        href: inNotionHref(block, pageId),
+        caption: mapRichText(image?.caption),
+      }
+      if (image?.type === "file" && isCompactId(id) && docImages.size < MAX_DOC_IMAGES) {
+        docImages.add(id)
+        result.src = `/api/docs/${pageId}/images/${id}`
+      }
+      return [result]
     }
     if (block.type in IN_NOTION) {
       const line: BodyBlock = { kind: "inNotion", what: IN_NOTION[block.type] }
@@ -446,6 +461,7 @@ interface CachedDoc {
   /** When the read started (ms since epoch, this machine's clock). */
   readStartedAt: number
   content: DocContent
+  images?: Set<string>
 }
 
 /** How many doc bodies the server keeps (Work Hub had 36 docs when this was built). */
@@ -472,6 +488,7 @@ export class DocCache {
     // Most recently used last, so the oldest is dropped first.
     this.entries.delete(pageId)
     this.entries.set(pageId, entry)
+    if (entry.images) rememberImages(pageId, entry.images)
     return entry.content
   }
 
@@ -486,7 +503,23 @@ export class DocCache {
   }
 }
 
-/** The one cache of this server process, shared by every tab. */
+export const MAX_DOC_IMAGES = 20
+
+// Route bundles can have separate module instances. Share just the IDs of uploads in the last
+// 50 docs with uploads, including partial reads. A hit never replaces checking the live page and block.
+const server = globalThis as typeof globalThis & { scorcioDocImages?: Map<string, Set<string>> }
+const loadedImages = (server.scorcioDocImages ??= new Map())
+
+export function wasDocImage(pageId: string, blockId: string): boolean {
+  return loadedImages.get(pageId)?.has(blockId) ?? false
+}
+
+function rememberImages(pageId: string, images: Set<string>) {
+  loadedImages.delete(pageId)
+  if (images.size) loadedImages.set(pageId, images)
+  if (loadedImages.size > DOC_CACHE_SIZE) loadedImages.delete(loadedImages.keys().next().value!)
+}
+
 const docCache = new DocCache()
 
 /**
@@ -512,6 +545,7 @@ export async function loadDocContent(
   // Its error (e.g. 404) is the answer.
   const page = await scoped(() => readWithNotion(notion => notion.pages.retrieve({ page_id: pageId })))
   if (!isFullPage(page) || !isDocPage(page as ParentLike)) {
+    loadedImages.delete(pageId)
     cache.delete(pageId)
     return null
   }
@@ -532,11 +566,13 @@ export async function loadDocContent(
   )
   const top = blocks.items as BlockLike[]
   const nested = await readNested(top, DOC_LIMITS, signal)
+  const images = new Set<string>()
   const content: DocContent = {
-    body: mapBlocks(top, nested.children, pageId),
+    body: mapBlocks(top, nested.children, pageId, images),
     bodyTruncated: blocks.truncated || nested.truncated,
     bodyReadFailed: nested.failed,
   }
-  if (!content.bodyReadFailed) cache.set(pageId, { lastEdited, readStartedAt, content })
+  rememberImages(pageId, images)
+  if (!content.bodyReadFailed) cache.set(pageId, { lastEdited, readStartedAt, content, images })
   return content
 }

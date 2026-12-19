@@ -1,6 +1,7 @@
 // Made-up data for the demo source. Nothing here comes from Notion (AGENTS.md: no real content in
 // fixtures). Dates are relative to "today", so the overdue and due-soon lists always have rows.
 
+import { BASE_PATH } from "@/lib/routes"
 import { statusCommentText } from "./format"
 import { addDays, checklistOf, checklistProgress } from "./tasks"
 import type {
@@ -41,7 +42,7 @@ const row = (...cells: string[]): RichSpan[][] => cells.map(plain)
 
 /**
  * Made-up doc bodies by doc id. The garden brief uses every kind of block a doc window draws,
- * including the lines for an image, an embed and a sub-page (without links: the demo has no Notion
+ * including images and lines for an embed and a sub-page (without links: the demo has no Notion
  * pages).
  */
 function docBodies(): Record<string, BodyBlock[]> {
@@ -58,6 +59,11 @@ function docBodies(): Record<string, BodyBlock[]> {
         ],
         children: [],
       },
+      {
+        kind: "image",
+        src: `${BASE_PATH}/garden-plan.svg`,
+        caption: plain("Two growing beds with a path between them."),
+      },
       h(2, "Goals"),
       li("A planting calendar for the year, by month."),
       li("Reminders for watering on hot days."),
@@ -73,13 +79,17 @@ function docBodies(): Record<string, BodyBlock[]> {
           row("Reminders", "A weekly summary, not one per plant", "Fewer notifications"),
         ],
       },
-      { kind: "inNotion", what: "image" },
       h(3, "Raised beds"),
       {
         kind: "callout",
         text: plain("Bed A gets the morning sun; bed B is in the shade after 3 pm."),
         children: [],
         color: "blue_background",
+      },
+      {
+        kind: "image",
+        src: `${BASE_PATH}/garden-seedlings.svg`,
+        caption: plain("Bed A · Six seedlings per row, spaced 20 cm apart."),
       },
       h(4, "Measurements"),
       p("Each bed is 120 × 80 cm and 40 cm deep."),

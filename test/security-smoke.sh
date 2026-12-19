@@ -93,6 +93,7 @@ status=$(curl -s -D "$TMP/own.h" -o "$TMP/own.html" -w "%{http_code}" "$BASE/")
 check "own Host, page: status 200 (got $status)" test "$status" = 200
 csp=$(header content-security-policy "$TMP/own.h")
 nonce=$(sed -n "s/.*'nonce-\([^']*\)'.*/\1/p" <<<"$csp")
+check "CSP limits images to this origin" contains "$csp" "img-src 'self';"
 check "CSP has a nonce" test -n "$nonce"
 check "CSP has frame-ancestors 'none'" contains "$csp" "frame-ancestors 'none'"
 check "production CSP has no 'unsafe-eval'" lacks "$csp" "'unsafe-eval'"
@@ -160,6 +161,8 @@ expect_status "foreign Host, task content API" 403 -H "$FOREIGN" "$BASE/api/task
 expect_status "foreign Host, task comments API" 403 -H "$FOREIGN" "$BASE/api/tasks/00000000000040008000000000000001/comments"
 expect_status "foreign Host, task time log API" 403 -H "$FOREIGN" "$BASE/api/tasks/00000000000040008000000000000001/time-log"
 expect_status "foreign Host, doc content API" 403 -H "$FOREIGN" "$BASE/api/docs/00000000000040008000000000000001/content"
+expect_status "foreign Host, doc image" 403 -H "$FOREIGN" "$BASE/api/docs/00000000000040008000000000000001/images/00000000000040008000000000000002"
+expect_status "own Host, unknown doc image" 404 "$BASE/api/docs/00000000000040008000000000000001/images/00000000000040008000000000000002"
 expect_status "own Host, health API" 200 "$BASE/api/health"
 curl -s -D "$TMP/health.h" -o /dev/null "$BASE/api/health"
 check "health API has a CSP" test -n "$(header content-security-policy "$TMP/health.h")"

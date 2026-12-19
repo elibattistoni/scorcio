@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" width="760" height="270">
+  <rect width="760" height="270" fill="#e6ebd6"/>
+  <path d="M380 0v270" stroke="#f8f2e4" stroke-width="76"/>
+  <path d="M380 0v270" stroke="#d3c7b1" stroke-width="50" stroke-dasharray="34 12"/>
+  <defs>
+    <pattern id="herbs" width="48" height="48" patternUnits="userSpaceOnUse">
+      <circle cx="23" cy="23" r="18" fill="#436d49"/>
+      <path d="M23 23Q2 23 10 11Q23 6 23 23Q25 4 38 14Q41 25 23 23Q33 41 20 38Q8 32 23 23" fill="#a5c66f"/>
+    </pattern>
+    <pattern id="flowers" width="48" height="48" patternUnits="userSpaceOnUse">
+      <circle cx="24" cy="24" r="18" fill="#487664"/>
+      <circle cx="17" cy="18" r="7" fill="#ffb57d"/>
+      <circle cx="29" cy="28" r="8" fill="#f3cb5d"/>
+    </pattern>
+  </defs>
+  <g stroke="#b57f57" stroke-width="10" fill="#714c37">
+    <rect x="38" y="34" width="294" height="202" rx="8"/>
+    <rect x="428" y="34" width="294" height="202" rx="8"/>
+  </g>
+  <rect x="0" y="0" width="288" height="192" transform="translate(41 39)" fill="url(#herbs)"/>
+  <rect x="0" y="0" width="288" height="192" transform="translate(431 39)" fill="url(#flowers)"/>
+</svg>
