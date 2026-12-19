@@ -196,8 +196,10 @@ function Popover({
     }
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return
-      if (open) close()
-      else setTip(false)
+      if (open) {
+        event.preventDefault()
+        close()
+      } else setTip(false)
     }
     document.addEventListener("pointerdown", dismiss)
     document.addEventListener("focusin", dismiss)
@@ -269,7 +271,7 @@ function Popover({
               type="button"
               aria-label={`Close ${label.toLowerCase()}`}
               onClick={close}
-              className="grid size-6 place-items-center rounded text-muted hover:bg-hover pointer-coarse:size-9"
+              className="grid size-6 place-items-center rounded text-muted hover:bg-hover pointer-coarse:size-11"
             >
               <svg aria-hidden viewBox="0 0 16 16" className="size-4" stroke="currentColor" strokeWidth="1.5">
                 <path d="m4 4 8 8m0-8-8 8" />
