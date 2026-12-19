@@ -5,7 +5,7 @@
 /** Minimum time between two data-source query starts: just under 3 per second. */
 export const QUERY_INTERVAL_MS = 350
 
-export type Pacer = <T>(call: () => Promise<T>) => Promise<T>
+export type Pacer = <T>(call: () => Promise<T>, signal?: AbortSignal) => Promise<T>
 
 /**
  * Starts each call at least `intervalMs` after the previous one actually started, in the order they
@@ -20,15 +20,20 @@ export function createPacer(
 ): Pacer {
   let lastStart = -Infinity
   let queue: Promise<void> = Promise.resolve()
-  return call => {
+  return (call, signal) => {
     // Only the wait is queued; the calls themselves run in parallel once started.
     const turn = queue.then(async () => {
+      if (signal?.aborted) return
       const wait = lastStart + intervalMs - now()
       if (wait > 0) await sleep(wait)
-      lastStart = now()
+      // A cancellation during the wait also leaves the slot free for the next caller.
+      if (!signal?.aborted) lastStart = now()
     })
     queue = turn
-    return turn.then(call)
+    return turn.then(() => {
+      signal?.throwIfAborted()
+      return call()
+    })
   }
 }
 

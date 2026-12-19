@@ -617,6 +617,27 @@ describe("pacing data-source queries (Notion: about 3 per second per connection)
     }
   })
 
+  it("skips cancelled image reads without charging the next caller for their turns", async () => {
+    let clock = 0
+    const controller = new AbortController()
+    const pace = createPacer(
+      QUERY_INTERVAL_MS,
+      () => clock,
+      async ms => {
+        clock += ms
+        controller.abort()
+      },
+    )
+    await pace(async () => null)
+    const read = jest.fn(async () => null)
+    const cancelled = Array.from({ length: 6 }, () => pace(read, controller.signal))
+    const next = pace(async () => clock)
+    const results = await Promise.allSettled(cancelled)
+    expect(results.every(r => r.status === "rejected" && r.reason === controller.signal.reason)).toBe(true)
+    expect(read).not.toHaveBeenCalled()
+    expect(await next).toBe(350)
+  })
+
   it("measures each wait from the last real start, so a late timer can't release two queries together", async () => {
     let clock = 0
     const sleeps: { ms: number; wake: () => void }[] = []

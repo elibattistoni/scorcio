@@ -5,11 +5,12 @@ import { GET } from "@/app/api/docs/[docId]/images/[blockId]/route.local"
 import { readWithNotion } from "@/lib/notion/client"
 import { DocCache, loadDocContent, MAX_DOC_IMAGES, wasDocImage } from "@/lib/notion/content"
 import { MAX_IMAGE_BYTES } from "@/lib/notion/doc-image.local"
+import { paceBlockRead } from "@/lib/notion/pacing"
 import { DOCUMENTS_DS, TASKS_DS } from "@/lib/notion/ids"
 
 jest.mock("node:https", () => ({ get: jest.fn() }))
 jest.mock("@/lib/notion/client", () => ({ readWithNotion: jest.fn() }))
-jest.mock("@/lib/notion/pacing", () => ({ paceBlockRead: (call: () => Promise<unknown>) => call() }))
+jest.mock("@/lib/notion/pacing", () => ({ paceBlockRead: jest.fn() }))
 
 const docId = "a".repeat(32)
 const blockId = "b".repeat(32)
@@ -60,6 +61,10 @@ async function openDoc(blocks: unknown[] = [upload]) {
 
 beforeEach(async () => {
   jest.resetAllMocks()
+  jest.mocked(paceBlockRead).mockImplementation(async (call, signal) => {
+    signal?.throwIfAborted()
+    return call()
+  })
   jest
     .mocked(readWithNotion)
     .mockImplementation(read =>
@@ -128,7 +133,7 @@ it.each([
 
 it("checks nested parent ownership up to the doc", async () => {
   const nested = { ...upload, parent: { type: "block_id", block_id: other } }
-  const toggle = { ...upload, id: other, type: "toggle" }
+  const toggle = { ...upload, id: other, type: "toggle", has_children: true }
   respond()
   blockRead.mockResolvedValueOnce(nested).mockResolvedValueOnce(toggle)
   expect((await request()).status).toBe(200)
@@ -137,6 +142,36 @@ it("checks nested parent ownership up to the doc", async () => {
     .mockResolvedValueOnce({ ...toggle, parent: { type: "page_id", page_id: other } })
   expect((await request()).status).toBe(404)
   expect(get).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  [3, 200],
+  [4, 404],
+])("paces the page, image and up to three ancestors (depth %i)", async (depth, status) => {
+  const parentAt = (level: number) =>
+    level === depth ? upload.parent : { type: "block_id", block_id: String(level + 1).repeat(32) }
+  blockRead.mockResolvedValueOnce({ ...upload, parent: parentAt(0) })
+  for (let n = 1; n <= depth; n++) {
+    blockRead.mockResolvedValueOnce({
+      object: "block",
+      id: String(n).repeat(32),
+      type: "toggle",
+      has_children: true,
+      parent: parentAt(n),
+    })
+  }
+  respond()
+  expect((await request()).status).toBe(status)
+  expect(paceBlockRead).toHaveBeenCalledTimes(5)
+  expect(get).toHaveBeenCalledTimes(status === 200 ? 1 : 0)
+})
+
+it.each(["column", "synced_block", "table", "child_page"])("rejects images moved into %s", async type => {
+  blockRead
+    .mockResolvedValueOnce({ ...upload, parent: { type: "block_id", block_id: other } })
+    .mockResolvedValueOnce({ ...upload, id: other, type, has_children: true })
+  expect((await request()).status).toBe(404)
+  expect(get).not.toHaveBeenCalled()
 })
 
 it.each([

@@ -3,7 +3,7 @@ import { get } from "node:https"
 import type { IncomingMessage } from "node:http"
 import { isFullBlock, isFullPage } from "@notionhq/client"
 import { readWithNotion } from "./client"
-import { isDocPage, MAX_DEPTH, wasDocImage } from "./content"
+import { isDocPage, MAX_DEPTH, readsChildren, wasDocImage } from "./content"
 import { compactId, isCompactId } from "./ids"
 import { paceBlockRead } from "./pacing"
 import { withReadSignal } from "./read-signal"
@@ -74,24 +74,21 @@ export async function loadDocImage(docId: string, blockId: string, signal: Abort
   if (!isCompactId(docId) || !isCompactId(blockId) || !wasDocImage(docId, blockId)) return null
   const url = await withReadSignal(signal, () =>
     readWithNotion(async notion => {
-      const page = await paceBlockRead(() => {
-        signal.throwIfAborted()
-        return notion.pages.retrieve({ page_id: docId })
-      })
+      const page = await paceBlockRead(() => notion.pages.retrieve({ page_id: docId }), signal)
       if (!isFullPage(page) || compactId(page.id) !== docId || !isDocPage(page)) return null
       const readBlock = (id: string) =>
         paceBlockRead(async () => {
-          signal.throwIfAborted()
           const block = await notion.blocks.retrieve({ block_id: id })
           return isFullBlock(block) && compactId(block.id) === id && !block.in_trash && !block.archived ? block : null
-        })
+        }, signal)
       const image = await readBlock(blockId)
       if (image?.type !== "image" || image.image.type !== "file") return null
       // Nested uploads can move with their entire list or toggle. Check every live parent.
       let parent = image.parent
       for (let depth = 0; parent.type === "block_id" && depth < MAX_DEPTH; depth++) {
         const ancestor = await readBlock(compactId(parent.block_id))
-        if (!ancestor || ancestor.type === "child_page" || ancestor.type === "child_database") return null
+        // The reader only draws rows inside tables, never image children.
+        if (!ancestor || ancestor.type === "table" || !readsChildren(ancestor)) return null
         parent = ancestor.parent
       }
       if (parent.type !== "page_id" || compactId(parent.page_id) !== docId) return null
