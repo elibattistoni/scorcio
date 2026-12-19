@@ -59,3 +59,33 @@ export const STATIC_SECURITY_HEADERS: Readonly<Record<string, string>> = {
 
 /** CSP for the 403 body: plain text, nothing to load or run. */
 export const REJECTED_CSP = "default-src 'none'; frame-ancestors 'none'"
+
+// Both proxy and route enforce this boundary. Next keeps the proxy's response headers.
+export function isPreviewRequest(request: Request) {
+  return (
+    request.method === "GET" &&
+    isAllowedHost(request.headers.get("host")) &&
+    request.headers.get("sec-fetch-site") === "same-origin" &&
+    request.headers.get("sec-fetch-dest") === "iframe" &&
+    /^\/api\/docs\/[a-f0-9]{32}\/embeds\/[a-f0-9]{32}$/.test(new URL(request.url).pathname)
+  )
+}
+
+// Only the frame response may be embedded. Enforce the sandbox in the response too.
+export const PREVIEW_HEADERS = {
+  ...STATIC_SECURITY_HEADERS,
+
+  "X-Frame-Options": "SAMEORIGIN",
+  "Content-Security-Policy": [
+    "sandbox",
+    "default-src 'none'",
+    "script-src 'none'",
+    "connect-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self'",
+    "style-src 'unsafe-inline'",
+    "img-src data:",
+    "font-src data:",
+  ].join("; "),
+}

@@ -163,6 +163,21 @@ expect_status "foreign Host, task time log API" 403 -H "$FOREIGN" "$BASE/api/tas
 expect_status "foreign Host, doc content API" 403 -H "$FOREIGN" "$BASE/api/docs/00000000000040008000000000000001/content"
 expect_status "foreign Host, doc image" 403 -H "$FOREIGN" "$BASE/api/docs/00000000000040008000000000000001/images/00000000000040008000000000000002"
 expect_status "own Host, unknown doc image" 404 "$BASE/api/docs/00000000000040008000000000000001/images/00000000000040008000000000000002"
+preview="$BASE/api/docs/00000000000040008000000000000001/embeds/00000000000040008000000000000002"
+frame=(-H "Sec-Fetch-Dest: iframe" -H "Sec-Fetch-Site: same-origin")
+expect_status "foreign Host, HTML viewer" 403 -H "$FOREIGN" "${frame[@]}" "$preview"
+expect_status "direct navigation to HTML viewer" 403 "$preview"
+expect_status "cross-site HTML viewer" 403 -H "Sec-Fetch-Dest: iframe" -H "Sec-Fetch-Site: cross-site" "$preview"
+expect_status "unknown upload, iframe" 404 "${frame[@]}" -D "$TMP/frame.h" "$preview"
+frame_policy=$(header content-security-policy "$TMP/frame.h")
+for rule in "sandbox;" "default-src 'none'" "form-action 'none'" "frame-ancestors 'self'" "script-src 'none'" "connect-src 'none'"; do
+  check "viewer enforces $rule" contains "$frame_policy" "$rule"
+done
+check "viewer framing" test "$(header x-frame-options "$TMP/frame.h")" = SAMEORIGIN
+check "viewer is private" contains "$(header cache-control "$TMP/frame.h")" no-store
+curl -s -D "$TMP/other.h" -o /dev/null "${frame[@]}" "$BASE/project/docs"
+check "app still denies framing" test "$(header x-frame-options "$TMP/other.h")" = DENY
+check "app keeps nonce policy" lacks "$(header content-security-policy "$TMP/other.h")" "'unsafe-inline'"
 expect_status "own Host, health API" 200 "$BASE/api/health"
 curl -s -D "$TMP/health.h" -o /dev/null "$BASE/api/health"
 check "health API has a CSP" test -n "$(header content-security-policy "$TMP/health.h")"

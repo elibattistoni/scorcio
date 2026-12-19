@@ -1483,6 +1483,17 @@ describe("Task window", () => {
     expect(screen.getByText(/This page is longer than the dashboard reads/)).toBeInTheDocument()
   })
 
+  it("isolates an uploaded static preview and keeps the original block link outside it", () => {
+    const href = "https://app.notion.com/p/g1#b2"
+    render(<PageBody blocks={[{ kind: "html", src: "/preview", href }]} />)
+    const frame = screen.getByTitle("Static HTML preview")
+    expect(frame).toHaveAttribute("sandbox", "")
+    expect(frame).toHaveAttribute("src", "/preview")
+    expect(frame).toHaveAttribute("referrerpolicy", "no-referrer")
+    expect(frame).not.toHaveAttribute("srcdoc")
+    expect(screen.getByRole("link", { name: "Embed: open in Notion" })).toHaveAttribute("href", href)
+  })
+
   it("keeps rich captions and the exact Notion link on failure, and resets for another image", () => {
     const href = "https://app.notion.com/p/g1#b2"
     const image = { kind: "image", href, caption: [{ text: "Spring", bold: true }] } as const

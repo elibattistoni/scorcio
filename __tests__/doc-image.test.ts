@@ -2,8 +2,10 @@
 import { get } from "node:https"
 import { Readable } from "node:stream"
 import { GET } from "@/app/api/docs/[docId]/images/[blockId]/route.local"
+import { GET as preview } from "@/app/api/docs/[docId]/embeds/[blockId]/route.local"
+import { MAX_HTML_BYTES, staticPreview } from "@/lib/notion/doc-html.local"
 import { readWithNotion } from "@/lib/notion/client"
-import { DocCache, loadDocContent, MAX_DOC_IMAGES, wasDocImage } from "@/lib/notion/content"
+import { DocCache, loadDocContent, MAX_DOC_EMBEDS, MAX_DOC_IMAGES, wasDocImage } from "@/lib/notion/content"
 import { MAX_IMAGE_BYTES } from "@/lib/notion/doc-image.local"
 import { paceBlockRead } from "@/lib/notion/pacing"
 import { DOCUMENTS_DS, TASKS_DS } from "@/lib/notion/ids"
@@ -241,4 +243,193 @@ it("stops cancelled reads and hides network errors", async () => {
   const r = await request()
   expect(r.status).toBe(404)
   expect(await r.text()).toBe("")
+})
+
+describe("HTML uploads", () => {
+  const path = "/api/docs/" + docId + "/embeds/" + blockId
+  const headers = { host: "127.0.0.1:4310", "sec-fetch-site": "same-origin", "sec-fetch-dest": "iframe" }
+  const frame = (overrides: Record<string, string> = {}, id = blockId, signal?: AbortSignal) =>
+    preview(
+      new Request("http://127.0.0.1:4310" + path.replace(blockId, id), {
+        headers: { ...headers, ...overrides },
+        signal,
+      }),
+      { params: Promise.resolve({ docId, blockId: id }) },
+    )
+  const signed = (offset = 0) => {
+    const date = new Date(Date.now() + offset).toISOString().replace(/[-:]|\.\d{3}/g, "")
+    const params = new URLSearchParams({
+      "X-Amz-Date": date,
+      "X-Amz-Expires": "3600",
+      "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+      "X-Amz-Credential": "fiction",
+      "X-Amz-Signature": "a".repeat(64),
+      "X-Amz-SignedHeaders": "host",
+    })
+    return "https://prod-files-secure.s3.us-west-2.amazonaws.com/garden.htm?" + params
+  }
+  const embed = (url = signed()) => ({
+    object: "block",
+    type: "embed",
+    id: blockId,
+    parent: upload.parent,
+    embed: { url },
+  })
+  const html = Buffer.from("<!doctype html><style>p{color:green}</style><p>Garden</p>")
+
+  beforeEach(async () => {
+    await openDoc([embed()])
+    pageRead.mockClear()
+    blockRead.mockResolvedValue(embed())
+  })
+
+  it("limits the preview list without exposing signed links or turning external embeds into frames", async () => {
+    const entries = Array.from({ length: MAX_DOC_EMBEDS + 1 }, (_, i) => ({
+      ...embed(),
+      id: String(i).padStart(32, "0"),
+    }))
+    const doc = await openDoc([embed("https://example.org/a.html"), embed(signed().split("?")[0]), ...entries])
+    expect(doc?.body.map(b => b.kind)).toEqual([
+      "inNotion",
+      "inNotion",
+      ...Array(MAX_DOC_EMBEDS).fill("html"),
+      "inNotion",
+    ])
+    expect(JSON.stringify(doc)).not.toMatch(/amazonaws|X-Amz|example.org|garden.htm/)
+    expect((await frame({}, entries.at(-1)!.id)).status).toBe(404)
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it("requires a same-origin frame and a known embed pair before reading Notion", async () => {
+    const blocked: Record<string, string>[] = [
+      { host: "untrusted.test" },
+      { "sec-fetch-site": "cross-site" },
+      { "sec-fetch-dest": "document" },
+      { "sec-fetch-dest": "" },
+    ]
+    for (const override of blocked) {
+      expect((await frame(override)).status).toBe(403)
+    }
+    expect((await frame({}, other)).status).toBe(404)
+    expect((await request()).status).toBe(404)
+    expect(pageRead).not.toHaveBeenCalled()
+  })
+
+  it("uses the freshly retrieved URL, sandboxes the response and hides credentials", async () => {
+    const fresh = signed(-10000)
+    blockRead.mockResolvedValue(embed(fresh))
+    respond(200, "text/html; charset=utf-8", [html])
+    const r = await frame()
+    expect(r.status).toBe(200)
+    expect(get).toHaveBeenCalledWith(new URL(fresh), { signal: expect.any(AbortSignal) }, expect.any(Function))
+    expect(r.headers.get("content-security-policy")?.split("; ")).toEqual(
+      expect.arrayContaining([
+        "sandbox",
+        "script-src 'none'",
+        "connect-src 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'self'",
+        "default-src 'none'",
+        "base-uri 'none'",
+      ]),
+    )
+    expect(r.headers.get("cache-control")).toContain("no-store")
+    expect(r.headers.get("content-type")).toBe("text/html; charset=utf-8")
+    const body = await r.text()
+    expect(body).toContain("<p>Garden</p>")
+    expect(body).not.toContain("X-Amz")
+  })
+
+  it("refuses a moved parent, replaced file, trashed page or expired signature", async () => {
+    blockRead
+      .mockResolvedValueOnce({ ...embed(), parent: { type: "block_id", block_id: other } })
+      .mockResolvedValueOnce({
+        ...upload,
+        type: "toggle",
+        has_children: true,
+        id: other,
+        parent: { type: "page_id", page_id: other },
+      })
+    expect((await frame()).status).toBe(404)
+    for (const block of [
+      upload,
+      { ...embed(), id: other },
+      { ...embed(), archived: true },
+      embed(signed(-7200000)),
+      embed(signed(7200000)),
+      embed(signed().replace("garden.htm", "pond.html")),
+      embed(signed().replace("amazonaws.com", "amazonaws.com.example.org")),
+      embed(signed().replace("X-Amz-Signature", "unsigned")),
+      embed(signed() + "&X-Amz-Expires=5"),
+    ]) {
+      blockRead.mockResolvedValueOnce(block)
+      expect((await frame()).status).toBe(404)
+    }
+    pageRead.mockResolvedValue({ ...page, in_trash: true })
+    expect((await frame()).status).toBe(404)
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it("stops cancelled reads, rejects redirects, wrong MIME, invalid bytes and both size overflows", async () => {
+    expect((await frame({}, blockId, AbortSignal.abort())).status).toBe(404)
+    expect(pageRead).not.toHaveBeenCalled()
+    for (const [status, mime, chunks, length] of [
+      [302, "text/html", [html]],
+      [403, "text/html", [html]],
+      [200, "text/plain", [html]],
+      [200, "text/html", [Buffer.from([255])]],
+      [200, "text/html", [Buffer.from("<script>alert(1)</script>")]],
+      [200, "text/html", [html], String(MAX_HTML_BYTES + 1)],
+      [200, "text/html", [html, Buffer.alloc(MAX_HTML_BYTES)]],
+    ] as const) {
+      const stream = respond(status, mime, [...chunks], length)
+      const r = await frame()
+      expect(r.status).toBe(404)
+      expect(await r.text()).toContain("Preview unavailable")
+      expect(stream.destroyed).toBe(true)
+    }
+    expect(get).toHaveBeenCalledTimes(7)
+  })
+
+  it("sets a deadline on the storage request", async () => {
+    const timeout = jest.spyOn(AbortSignal, "timeout")
+    try {
+      respond(200, "text/html", [html])
+      await frame()
+      expect(timeout).toHaveBeenCalledWith(20_000)
+    } finally {
+      timeout.mockRestore()
+    }
+  })
+
+  it.each([
+    "<ScRiPt src=/api></script>",
+    "<svg onload='x()'></svg>",
+    "<img oNerror=x>",
+    "<svg><script/></svg>",
+    "<div>".repeat(110),
+  ])("rejects active or too deeply nested HTML %#", markup => {
+    expect(staticPreview(Buffer.from("<p>Garden</p>" + markup))).toBeNull()
+  })
+  it("rebuilds static markup with styles and local assets, stripping navigation, refresh, forms and hints", () => {
+    const data = "data:image/png;base64," + "A".repeat(620000)
+    const result = staticPreview(
+      Buffer.from(
+        '<meta http-equiv=refresh content="0;url=/api"><base href="/api"><link rel=preconnect href="/api">' +
+          '<style>p{color:green}</style><style>body{margin:0}</style><p style="color:teal">Plant</p>' +
+          '<a href="/api" ping="/api" target="_top">Go</a><form action="/api"><input></form>' +
+          '<iframe src="/api"></iframe><object data="/api"></object><img src="/api"><img src="' +
+          data +
+          '">' +
+          '<svg><a href="/api"><text>Plot</text></a><image xlink:href="' +
+          data +
+          '"/><animate attributeName="href"/></svg>',
+      ),
+    )
+    expect(result).not.toMatch(/\/api|<meta|<link|<form|<input|<iframe|<object|<animate|target=/)
+    expect(result).toContain("<a>Go</a>")
+    expect(result).toContain('<p style="color:teal">Plant</p>')
+    expect(result?.match(/<style>/g)).toHaveLength(2)
+    expect(result?.match(/data:image\/png/g)).toHaveLength(2)
+  })
 })
