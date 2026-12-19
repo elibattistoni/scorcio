@@ -43,7 +43,7 @@ describe("demo source", () => {
     // The garden brief shows every block a doc window draws, the "open in Notion" lines included.
     const kinds = new Set((await source.loadDocContent("d-garden-brief")).body.map(b => b.kind))
     expect(kinds).toEqual(
-      new Set(["heading", "paragraph", "bulleted", "table", "inNotion", "toggle", "divider", "callout"]),
+      new Set(["heading", "paragraph", "bulleted", "table", "image", "inNotion", "toggle", "divider", "callout"]),
     )
     await expect(source.loadDocContent("nope")).rejects.toEqual(new DataSourceError("Doc not found.", true))
   })

@@ -6,6 +6,7 @@
 // to http(s) and mailto by the source (see safeHref). A link to a task or doc the app has loaded
 // opens its window here instead of Notion in the browser (see SpanLink).
 
+import { useState } from "react"
 import { notionPageIdOf } from "@/lib/data/links"
 import type { BodyBlock, NotionColor, RichSpan } from "@/lib/data/types"
 import { useData } from "./DataProvider"
@@ -199,6 +200,8 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
       return <Table block={block} />
     case "divider":
       return <hr className="border-line" />
+    case "image":
+      return <DocImage key={block.src} block={block} />
     case "inNotion": {
       const label = `${IN_NOTION_LABEL[block.what]}${block.title ? ` “${block.title}”` : ""}`
       return (
@@ -227,6 +230,35 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
         </p>
       )
   }
+}
+
+function DocImage({ block }: { block: Extract<BodyBlock, { kind: "image" }> }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <figure className="space-y-1.5">
+      {block.src && !failed ? (
+        // Unknown dimensions, private bytes: bypass the optimizer and its disk cache.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={block.src}
+          alt={block.caption.length ? "" : "Document image"}
+          loading="lazy"
+          decoding="async"
+          className="mx-auto h-auto max-h-[75vh] max-w-full rounded-md object-contain"
+          onError={() => setFailed(true)}
+        />
+      ) : block.href ? (
+        <Block block={{ kind: "inNotion", what: "image", href: block.href }} />
+      ) : (
+        <p className={HINT_CLASS}>Image unavailable</p>
+      )}
+      {block.caption.length > 0 && (
+        <figcaption className="text-center text-xs text-muted">
+          <Rich spans={block.caption} />
+        </figcaption>
+      )}
+    </figure>
+  )
 }
 
 function Table({ block }: { block: Extract<BodyBlock, { kind: "table" }> }) {

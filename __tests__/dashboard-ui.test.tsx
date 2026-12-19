@@ -1410,6 +1410,21 @@ describe("Task window", () => {
     expect(screen.getByText(/This page is longer than the dashboard reads/)).toBeInTheDocument()
   })
 
+  it("keeps rich captions and the exact Notion link on failure, and resets for another image", () => {
+    const href = "https://app.notion.com/p/g1#b2"
+    const image = { kind: "image", href, caption: [{ text: "Spring", bold: true }] } as const
+    const draw = (src?: string) => <PageBody blocks={[{ ...image, caption: [...image.caption], src }]} />
+    const { container, rerender } = render(draw("/one"))
+    fireEvent.error(container.querySelector("img")!)
+    expect(screen.getByRole("link", { name: "Image: open in Notion" })).toHaveAttribute("href", href)
+    expect(container.querySelector("figcaption strong")).toHaveTextContent("Spring")
+    rerender(draw("/two"))
+    expect(container.querySelector("img")).toHaveAttribute("src", "/two")
+    rerender(draw())
+    expect(container.querySelector("img")).toBeNull()
+    expect(screen.getByRole("link")).toHaveAttribute("href", href)
+  })
+
   it("draws a level-4 heading, and images, embeds and sub-pages as lines that link to Notion", async () => {
     const demo = createDemoSource()
     const source: DataSource = {
@@ -1684,7 +1699,7 @@ describe("Doc window", () => {
     expect(await within(body).findByRole("heading", { level: 3, name: "Why" })).toBeInTheDocument()
     expect(within(body).getByRole("heading", { level: 6, name: "Measurements" })).toBeInTheDocument()
     expect(within(body).getByRole("table")).toBeInTheDocument()
-    expect(within(body).getByText("Image: shown in Notion only")).toBeInTheDocument()
+    expect(body.querySelectorAll("figure img")).toHaveLength(2)
     expect(within(body).getByText("Sub-page “Seed list”: shown in Notion only")).toBeInTheDocument()
     expect(screen.getByText("Brief")).toBeInTheDocument()
     expect(screen.getByText(/^Last edited /)).toBeInTheDocument()
