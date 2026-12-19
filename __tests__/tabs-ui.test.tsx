@@ -312,6 +312,28 @@ describe("tabs", () => {
     expect(navigation.push).toHaveBeenLastCalledWith("/")
   })
 
+  it("scrolls just enough to reveal the whole tab, including Close, on a shortcut or Back", async () => {
+    localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify({ tabs: [GARDEN, RECIPES, BAKERY], active: 0 }))
+    await renderAt(GARDEN)
+    // jsdom has no layout. The strip fits two tabs, and their positions follow its scroll offset.
+    const strip = tabBar().getByRole("list")
+    strip.getBoundingClientRect = () => new DOMRect(80, 0, 200, 32)
+    tabBar()
+      .getAllByRole("listitem")
+      .forEach((item, index) => {
+        item.getBoundingClientRect = () => new DOMRect(80 + index * 100 - strip.scrollLeft, 0, 100, 32)
+      })
+
+    fireEvent.keyDown(window, { key: "9", code: "Digit9", metaKey: true })
+    expect(strip.scrollLeft).toBe(100)
+    fireEvent.keyDown(window, { key: "2", code: "Digit2", metaKey: true })
+    expect(strip.scrollLeft).toBe(100)
+    act(() => fakeHistory.go(-1))
+    act(() => fakeHistory.go(-1))
+    expect(activeTabName()).toBe("Garden Planner")
+    expect(strip.scrollLeft).toBe(0)
+  })
+
   it("switches back to the tab Back lands on, and forward again", async () => {
     await renderAt(GARDEN)
     fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })

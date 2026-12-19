@@ -203,6 +203,31 @@ export function TabBar() {
   const mac = useSyncExternalStore(noSubscription, isMac, () => false)
   const closeKeys = formatBinding(shortcut("close-tab").keys[0], mac)
 
+  // Scroll only the strip. scrollIntoView could also move the page when a shortcut switches tabs.
+  const activeRef = useRef<HTMLLIElement>(null)
+  useLayoutEffect(() => {
+    const tab = activeRef.current
+    const strip = tab?.parentElement
+    if (!tab || !strip) return
+
+    const reveal = () => {
+      const bounds = strip.getBoundingClientRect()
+      const { left, right } = tab.getBoundingClientRect()
+      if (left < bounds.left) strip.scrollLeft += left - bounds.left
+      else if (right > bounds.right) strip.scrollLeft += right - bounds.right
+    }
+    reveal()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(strip)
+    // Project names can arrive after the saved tabs. Earlier labels move this tab too.
+    for (const item of strip.children) {
+      observer.observe(item)
+      if (item === tab) break
+    }
+    return () => observer.disconnect()
+  }, [state.activeId, state.tabs])
+
   // Closing the tab (or the button) that has focus removes it, and focus would fall back to the start
   // of the page: it goes to the tab shown instead. Only when focus was in the bar when it went (not
   // when the click or ⌘W came from elsewhere): a blur to another element, or to the page with the
@@ -239,7 +264,7 @@ export function TabBar() {
         })
       }}
     >
-      <ul className="flex gap-1 overflow-x-auto pb-1">
+      <ul className="flex gap-1 overflow-x-auto shadow-[inset_0_-1px_var(--line)]">
         {state.tabs.map((tab, i) => {
           const active = tab.id === state.activeId
           const { name, detail } = nameOf(tab)
@@ -248,10 +273,11 @@ export function TabBar() {
           return (
             <li
               key={tab.id}
-              className={`group flex max-w-56 min-w-0 shrink-0 items-center rounded-md text-sm ${
+              ref={active ? activeRef : null}
+              className={`group flex h-8 max-w-[min(14rem,100%)] min-w-0 shrink-0 items-center rounded-t-lg border-x border-t-2 border-line text-sm ${
                 active
-                  ? "bg-selected font-medium text-neutral-900 dark:text-neutral-50"
-                  : "text-neutral-600 hover:bg-hover dark:text-neutral-400"
+                  ? "border-t-link bg-page font-semibold text-neutral-900 dark:text-neutral-50"
+                  : "border-b bg-sidebar text-neutral-600 hover:bg-selected dark:text-neutral-400"
               }`}
             >
               <Link
@@ -271,7 +297,7 @@ export function TabBar() {
                 aria-current={active ? "page" : undefined}
                 title={keys ? `${full} (${keys})` : full}
                 // Without a close button the right side gets the same padding as the left.
-                className={`min-w-0 truncate rounded-md py-1 pl-2.5 outline-none select-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                className={`min-w-0 truncate rounded-t-md py-1 pl-2.5 outline-none select-none focus-visible:inset-ring-2 focus-visible:inset-ring-link ${
                   closable(state) ? "pr-1" : "pr-2.5"
                 }`}
               >
@@ -285,7 +311,7 @@ export function TabBar() {
                   onClick={() => close(tab.id)}
                   aria-label={`Close ${full}`}
                   title={active ? `Close tab (${closeKeys})` : "Close tab"}
-                  className={`mr-1 shrink-0 rounded p-0.5 text-muted outline-none hover:bg-hover hover:text-neutral-900 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:text-neutral-50 ${
+                  className={`mr-1 shrink-0 rounded-md p-1 text-muted outline-none hover:bg-hover hover:text-neutral-900 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-link dark:hover:text-neutral-50 ${
                     active ? "" : "opacity-0 group-hover:opacity-100"
                   }`}
                 >
