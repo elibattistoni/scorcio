@@ -181,7 +181,7 @@ export function TaskList({ projectId }: { projectId: string }) {
                   <StatusPill status={g.status} />
                   <span className="text-xs text-muted tabular-nums">{g.rows.length}</span>
                 </h2>
-                <ul>
+                <ul className={styles.tree}>
                   {g.rows.map(row => {
                     // While searching, every parent is open (its matching subtasks are what was searched
                     // for) and has no collapse button, which would do nothing visible there.
@@ -199,10 +199,10 @@ export function TaskList({ projectId }: { projectId: string }) {
                           childTasks={childrenByParent.get(row.task.id)}
                         />
                         {hasChildren && !isCollapsed && (
-                          <ul aria-label={`Subtasks of ${row.task.name}`}>
+                          <ul className={styles.children} aria-label={`Subtasks of ${row.task.name}`}>
                             {row.children.map(c => (
                               <li key={c.id}>
-                                <ListRow task={c} byId={byId} childTasks={childrenByParent.get(c.id)} nested />
+                                <ListRow task={c} byId={byId} childTasks={childrenByParent.get(c.id)} />
                               </li>
                             ))}
                           </ul>
