@@ -310,9 +310,10 @@ export function buildFixtures(today: string): Fixtures {
         ),
         comment(
           -1,
-          "11:20",
+          "10:50",
           "Opened the PR. The calendar now keeps the harvest and sowing bars separate even in months with several crops. Print styles can move to a follow-up if needed.\nDesign reference: https://example.com/garden/calendar/sowing-and-harvest-window-layout",
         ),
+        comment(-1, "11:20", "The demo calendar is ready for review.", "Scorcio"),
       ],
       blocking: ["g4"],
       lastEdited: at(-1, "11:20"),

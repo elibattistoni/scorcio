@@ -492,7 +492,7 @@ function PanelBody({
       const truncated = content.status === "ready" && content.content.commentsTruncated
       if (comments.length === 0 && !truncated) return <Muted>No comments yet.</Muted>
       return (
-        <ol className="divide-y divide-line-soft">
+        <ol className="divide-y divide-line">
           {truncated && (
             <li className="pb-3 last:pb-0">
               <Truncated what="comments" />
@@ -501,7 +501,7 @@ function PanelBody({
           {comments.map(c => (
             <li key={c.id} className="py-3 first:pt-0 last:pb-0">
               <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 wrap-anywhere">
-                <span className="font-semibold text-neutral-800 dark:text-neutral-200">{c.author}</span>
+                <span className="font-semibold text-neutral-800 dark:text-neutral-200">{c.author}</span>{" "}
                 <time dateTime={c.created} className="text-xs text-muted">
                   {formatDateTime(c.created)}
                 </time>

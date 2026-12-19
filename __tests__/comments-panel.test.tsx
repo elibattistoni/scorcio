@@ -49,7 +49,7 @@ it("keeps consecutive same-author comments as separate ordered entries with thei
   await panel.findByText("Review the layout")
   const [a, b] = panel.getAllByRole("listitem")
   expect(panel.getAllByRole("listitem")).toHaveLength(2)
-  expect(within(a).getByText(first.author)).toBeInTheDocument()
+  expect(within(a).getByText(first.author).parentElement).toHaveTextContent("Garden team 18 Dec 2026, 10:30")
   expect(within(a).getByText("18 Dec 2026, 10:30")).toHaveAttribute("datetime", created)
   expect(within(a).getByText("Review the layout").tagName).toBe("STRONG")
   expect(within(a).getByText("garden.calendar.monthGrid").tagName).toBe("CODE")
