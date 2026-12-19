@@ -161,7 +161,7 @@
 /* The grid area is the percentage basis, including while a column is resized.
    Share the label inset with every detail value, leaving more room at 40px. */
 .fields > [data-column] {
-  padding-inline: clamp(2px, calc((100% - 40px) / 4), 8px) clamp(0px, calc((100% - 40px) / 4), 4px);
+  padding-inline: clamp(2px, calc(100% - 40px), 8px) clamp(0px, calc((100% - 40px) / 4), 4px);
   text-align: left;
 }
 .fields > button {
@@ -303,6 +303,16 @@
   min-width: var(--fields-width);
   position: static;
   box-shadow: none;
+}
+/* Reserve half the resize handle on the heading's ending edge. Values can
+   use this space, especially in the narrowest dependency and priority cells. */
+.header .fields > [data-column] {
+  padding-inline-end: 4px;
+}
+@media (pointer: coarse) {
+  .header .fields > [data-column] {
+    padding-inline-end: 8px;
+  }
 }
 .header [role="separator"]::after {
   content: "";
