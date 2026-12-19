@@ -493,16 +493,14 @@ export function Divider({ id, width, fit }: { id?: ColumnId; width: number; fit?
 
 export function ColumnCells({ cells, values }: { cells: Record<BuiltinId, ReactNode>; values: Task["fieldValues"] }) {
   const { layout } = useColumns()
-  return layout.columns.map(id => (
-    <div key={id} data-column={id}>
-      {id in cells ? (
-        cells[id as BuiltinId]
-      ) : (
-        <>
-          <span className="sr-only">{layout.catalog.get(id)!.label} </span>
-          {values?.[id as TaskField["id"]]}
-        </>
-      )}
-    </div>
-  ))
+  return layout.columns.map(id => {
+    const builtin = id in cells
+    const value = builtin ? cells[id as BuiltinId] : values?.[id as TaskField["id"]]
+    return (
+      <div key={id} data-column={id} title={typeof value === "string" && value ? value : undefined}>
+        {!builtin && <span className="sr-only">{layout.catalog.get(id)!.label} </span>}
+        {value}
+      </div>
+    )
+  })
 }

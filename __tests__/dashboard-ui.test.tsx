@@ -398,6 +398,26 @@ describe("TaskList", () => {
     expect(last.getByText("0 min")).toBeInTheDocument()
   })
 
+  it("uses unnumbered titles for related links and exposes clipped text on hover", async () => {
+    const data = await createDemoSource().loadWorkspace()
+    const task = data.tasks.find(t => t.id === "g1")!
+    task.branch = "feature/seedling-calendar"
+    task.tags = ["learning", "security"]
+    renderWithData(<TaskList projectId="garden" />, fixedSource(data))
+    const row = within(await screen.findByTestId("row-g1"))
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    for (const name of ["Branch", "Tags", "Blocking", "Work area"]) {
+      fireEvent.click(screen.getByRole("checkbox", { name }))
+    }
+    const related = row.getByRole("link", { name: "Rain forecast on the dashboard" })
+    expect(related).toHaveAttribute("href", "/?task=g4")
+    expect(related).not.toHaveTextContent("Task 1")
+    expect(row.getByTitle(task.name)).toHaveTextContent(task.name)
+    expect(row.getByTitle(task.branch)).toHaveTextContent(task.branch)
+    expect(row.getByTitle("learning, security")).toHaveTextContent("learning, security")
+    expect(screen.getAllByTitle("Greenhouse").length).toBeGreaterThan(0)
+  })
+
   it("uses a calendar date for a due date two days ago", async () => {
     renderWithData(<TaskList projectId="garden" />)
     const row = within(await screen.findByTestId("row-g2"))

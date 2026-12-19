@@ -134,17 +134,22 @@
 .fields > div > button:hover {
   background: var(--hover);
 }
-.row .fields > [data-column],
-.name {
+.row .fields > [data-column] {
   min-width: 0;
+  padding-block: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+/* Only scroll where a real control already takes focus. Otherwise Chromium
+   adds a Tab stop for every overflowing cell, even inside a task link. */
+.row .fields > [data-column]:has(a, button),
+.table[data-pinned="true"] .identity a {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-}
-.row .fields > [data-column] {
-  padding-block: 0;
-  white-space: nowrap;
-  text-align: center;
+  text-overflow: ellipsis;
 }
 .row .fields > [data-column] > a {
   display: inline-flex;

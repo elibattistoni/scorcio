@@ -234,7 +234,9 @@ function RelatedTasks({ ids, byId, partial }: { ids: string[]; byId: Map<string,
             {index > 0 && ", "}
             {related ? (
               <TaskLink taskId={id} className="text-link hover:underline">
-                <span title={related.name}>{code ?? `Task ${index + 1}`}</span>
+                <span aria-hidden title={related.name} className={code ? undefined : "max-w-[14ch] truncate"}>
+                  {code ?? related.name}
+                </span>
                 <span className="sr-only"> {related.name}</span>
               </TaskLink>
             ) : (
@@ -305,18 +307,16 @@ export function ListRow({
           )}
           <TaskLink
             taskId={task.id}
-            className={`flex min-w-0 items-center gap-2 py-2 text-sm pointer-coarse:min-h-11 ${dimmed ? "text-muted" : ""}`}
+            className={`block min-w-0 py-2 text-sm pointer-coarse:py-3 ${dimmed ? "text-muted" : ""}`}
           >
             <span
               title={`Status: ${task.status}`}
-              className={`size-2.5 shrink-0 rounded-full ${STATUS_STYLE[task.status].dot}`}
+              className={`mr-2 inline-block size-2.5 rounded-full ${STATUS_STYLE[task.status].dot}`}
             >
               <span className="sr-only">{task.status}</span>
             </span>
-            <span className={styles.name} title={task.name}>
-              {task.name}
-            </span>
-            {expanded === false && <span className="text-xs text-muted">({subtaskCount})</span>}
+            <span title={task.name}>{task.name}</span>
+            {expanded === false && <span className="ml-2 text-xs text-muted">({subtaskCount})</span>}
           </TaskLink>
         </div>
       </div>
