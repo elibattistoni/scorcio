@@ -397,9 +397,41 @@ describe("HTML uploads", () => {
       respond(200, "text/html", [html])
       await frame()
       expect(timeout).toHaveBeenCalledWith(20_000)
+      expect(timeout).toHaveBeenCalledWith(2000)
     } finally {
       timeout.mockRestore()
     }
+  })
+
+  const parsePreview = (html: string) => staticPreview(Buffer.from(html), new AbortController().signal)
+
+  it("can stop a busy parser while the server keeps responding and recovers the slot", async () => {
+    const attributes = Array.from({ length: 50_000 }, (_, i) => "a" + i).join(" ")
+    const signal = AbortSignal.timeout(100)
+    const result = await staticPreview(Buffer.from("<div " + attributes + ">Plan</div>"), signal)
+    expect(signal.aborted).toBe(true)
+    expect(result).toBeNull()
+    expect(await parsePreview("<p>Next</p>")).toContain("<p>Next</p>")
+  })
+
+  it("limits simultaneous workers and releases every slot after cancellation", async () => {
+    const controller = new AbortController()
+    const html = Buffer.from("<p>Plant</p>")
+    const jobs = Array.from({ length: MAX_DOC_EMBEDS }, () => staticPreview(html, controller.signal))
+    expect(await parsePreview("<p>Excess</p>")).toBeNull()
+    controller.abort()
+    expect(await Promise.all(jobs)).toEqual(Array(MAX_DOC_EMBEDS).fill(null))
+    expect(await parsePreview("<p>Plant</p>")).toContain("<p>Plant</p>")
+  })
+
+  it("drops SVG styles without losing the diagram or the surrounding HTML", async () => {
+    const result = await parsePreview(
+      "<style>p{color:green}</style><p>Garden</p><svg><style>rect{fill:red}</style><rect width='12'/></svg>",
+    )
+    expect(result).toContain("<style>p{color:green}</style>")
+    expect(result).toContain("<p>Garden</p>")
+    expect(result).toContain('<svg><rect width="12"></rect></svg>')
+    expect(result).not.toContain("fill:red")
   })
 
   it.each([
@@ -408,23 +440,21 @@ describe("HTML uploads", () => {
     "<img oNerror=x>",
     "<svg><script/></svg>",
     "<div>".repeat(110),
-  ])("rejects active or too deeply nested HTML %#", markup => {
-    expect(staticPreview(Buffer.from("<p>Garden</p>" + markup))).toBeNull()
+  ])("rejects active or too deeply nested HTML %#", async markup => {
+    expect(await parsePreview("<p>Garden</p>" + markup)).toBeNull()
   })
-  it("rebuilds static markup with styles and local assets, stripping navigation, refresh, forms and hints", () => {
+  it("rebuilds static markup with styles and local assets, stripping navigation, refresh, forms and hints", async () => {
     const data = "data:image/png;base64," + "A".repeat(620000)
-    const result = staticPreview(
-      Buffer.from(
-        '<meta http-equiv=refresh content="0;url=/api"><base href="/api"><link rel=preconnect href="/api">' +
-          '<style>p{color:green}</style><style>body{margin:0}</style><p style="color:teal">Plant</p>' +
-          '<a href="/api" ping="/api" target="_top">Go</a><form action="/api"><input></form>' +
-          '<iframe src="/api"></iframe><object data="/api"></object><img src="/api"><img src="' +
-          data +
-          '">' +
-          '<svg><a href="/api"><text>Plot</text></a><image xlink:href="' +
-          data +
-          '"/><animate attributeName="href"/></svg>',
-      ),
+    const result = await parsePreview(
+      '<meta http-equiv=refresh content="0;url=/api"><base href="/api"><link rel=preconnect href="/api">' +
+        '<style>p{color:green}</style><style>body{margin:0}</style><p style="color:teal">Plant</p>' +
+        '<a href="/api" ping="/api" target="_top">Go</a><form action="/api"><input></form>' +
+        '<iframe src="/api"></iframe><object data="/api"></object><img src="/api"><img src="' +
+        data +
+        '">' +
+        '<svg><a href="/api"><text>Plot</text></a><image xlink:href="' +
+        data +
+        '"/><animate attributeName="href"/></svg>',
     )
     expect(result).not.toMatch(/\/api|<meta|<link|<form|<input|<iframe|<object|<animate|target=/)
     expect(result).toContain("<a>Go</a>")
