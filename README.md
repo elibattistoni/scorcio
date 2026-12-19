@@ -199,6 +199,10 @@ The task window loads the page body and comments on its own (`lib/notion/content
 
 ## Project List
 
+Search, Filters and Sort share one row. A filled funnel means there are filters beyond the search text. Expand a filter to pick several values. Values within one group match any selection, and a task must match every active group. **Clear filters** also clears the search. Escape closes a panel and returns focus to its button, or clears the focused search. Sort starts with urgent tasks, earliest due dates or newest creations when you change fields. Each project keeps its own choices while the app stays open.
+
+The panels sit outside the scrolling List and align with the toolbar’s right edge so both fit even when the sidebar leaves little room. Keep the controls in tab order next to their buttons. Only the options scroll inside the Filters panel, so Hide done and Clear filters stay within reach.
+
 The List measures its own width after the sidebar and page padding. When there is at least 44rem and the configured fields leave 268px for the branch, status pill and task name, scroll sideways through long names with the trackpad, Shift + wheel or the arrow keys with the List focused. The visible detail columns stay pinned on the right. Otherwise, names stay on the left while the fields scroll in the same order. Each row stays one line high. Scroll horizontally on a pinned task link or a cell with links or dates. Plain text cells use an ellipsis and show the full value on hover. Widen a column or use Fit to see more. Tap a date to toggle the full local date and any supplied time. Standard shows Created, Started, Due and Done in that order. Each shows the day and month, plus the year when it differs from the current year. Last edited keeps its relative labels.
 
 Use the **Columns** icon at the right end of the heading row to choose visible fields and layouts. To move a detail column, drag its heading with the grabbing hand, tap the heading and then its destination, or focus it and press Alt + Left or Right. Escape cancels a pending move. The chooser, headers and rows share the same order at every width.

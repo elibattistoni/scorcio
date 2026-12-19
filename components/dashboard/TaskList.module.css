@@ -324,17 +324,3 @@
     min-height: 2.75rem;
   }
 }
-@container list (width < 48rem) {
-  .filters {
-    order: 1;
-    width: 100%;
-    position: relative;
-  }
-  .filters > div {
-    position: static;
-  }
-  .filters fieldset {
-    top: 100%;
-    width: 100%;
-  }
-}
