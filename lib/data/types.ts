@@ -55,8 +55,15 @@ export interface Comment {
   rich: RichSpan[]
 }
 
+/** Extra List fields use opaque property IDs scoped to the value type. */
+export interface TaskField {
+  id: `field:${string}`
+  label: string
+}
+
 /** A row of the Tasks database: its properties only. The page body and comments are TaskContent. */
 export interface Task {
+  fieldValues?: Partial<Record<TaskField["id"], string>>
   id: string
   name: string
   /** null: the task has no project. */
@@ -228,6 +235,7 @@ export interface Doc {
 
 /** Everything the lists and the dashboard need, loaded in one go. */
 export interface Workspace {
+  taskFields?: TaskField[]
   projects: Project[]
   tasks: Task[]
   docs: Doc[]
