@@ -20,8 +20,14 @@ Plan, decisions and releases: the "Project brief" in the Notion Documents databa
 
 ## Commands
 
-`npm ci` · `npm run hooks` (once per clone) · `npm run dev` (http://127.0.0.1:4310) · `npm run format:check` · `npm run typecheck` ·
-`npm run lint` · `npm test` · `npm run build` · `npm run test:smoke` (after a build) · `npm run dev:demo` (made-up data, http://127.0.0.1:4311) · `npm run build:demo` (static export in `out/`). CI runs the checks on every PR.
+| Step  | Command                                                                                                        |
+| ----- | -------------------------------------------------------------------------------------------------------------- |
+| setup | `npm ci` · `npm run hooks` (once per clone)                                                                    |
+| check | `npm run format:check && npm run typecheck && npm run lint && npm test && npm run build && npm run test:smoke` |
+| run   | `npm run dev` (http://127.0.0.1:4310)                                                                          |
+| clean | `rm -rf .next .next-demo out dist-pages coverage`                                                              |
+
+Demo with made-up data: `npm run dev:demo` (http://127.0.0.1:4311/demo/) · `npm run build:demo` (static export in `out/`). CI runs the checks on every PR.
 
 ## Notion rules
 
