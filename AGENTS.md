@@ -20,12 +20,12 @@ Plan, decisions and releases: the "Project brief" in the Notion Documents databa
 
 ## Commands
 
-| Step  | Command                                                                                                        |
-| ----- | -------------------------------------------------------------------------------------------------------------- |
-| setup | `npm ci` · `npm run hooks` (once per clone)                                                                    |
-| check | `npm run format:check && npm run typecheck && npm run lint && npm test && npm run build && npm run test:smoke` |
-| run   | `npm run dev` (http://127.0.0.1:4310)                                                                          |
-| clean | `rm -rf .next .next-demo out dist-pages coverage`                                                              |
+| Step  | Command                                                                                                                                                                    |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| setup | `npm ci` · `npm run hooks` (once per clone)                                                                                                                                |
+| check | `npm run format:check && npm run typecheck && npm run lint && npm test && npm --prefix scripts/scorcio test && npm run build && npm run test:smoke && npm run build:pages` |
+| run   | `npm run dev` (http://127.0.0.1:4310)                                                                                                                                      |
+| clean | `rm -rf .next .next-demo out dist-pages coverage`                                                                                                                          |
 
 Demo with made-up data: `npm run dev:demo` (http://127.0.0.1:4311/demo/) · `npm run build:demo` (static export in `out/`). CI runs the checks on every PR.
 
