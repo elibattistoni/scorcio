@@ -406,9 +406,9 @@ describe("HTML uploads", () => {
   const parsePreview = (html: string) => staticPreview(Buffer.from(html), new AbortController().signal)
 
   it("can stop a busy parser while the server keeps responding and recovers the slot", async () => {
-    const attributes = Array.from({ length: 50_000 }, (_, i) => "a" + i).join(" ")
+    const text = "a".repeat(32_000_000)
     const signal = AbortSignal.timeout(100)
-    const result = await staticPreview(Buffer.from("<div " + attributes + ">Plan</div>"), signal)
+    const result = await staticPreview(Buffer.from("<p>" + text), signal)
     expect(signal.aborted).toBe(true)
     expect(result).toBeNull()
     expect(await parsePreview("<p>Next</p>")).toContain("<p>Next</p>")
