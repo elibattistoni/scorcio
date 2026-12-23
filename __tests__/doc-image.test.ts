@@ -1,6 +1,8 @@
 /** @jest-environment node */
+import { once } from "node:events"
 import { get } from "node:https"
 import { Readable } from "node:stream"
+import type { Worker, WorkerOptions } from "node:worker_threads"
 import { GET } from "@/app/api/docs/[docId]/images/[blockId]/route.local"
 import { GET as preview } from "@/app/api/docs/[docId]/embeds/[blockId]/route.local"
 import { MAX_HTML_BYTES, staticPreview } from "@/lib/notion/doc-html.local"
@@ -13,6 +15,19 @@ import { DOCUMENTS_DS, TASKS_DS } from "@/lib/notion/ids"
 jest.mock("node:https", () => ({ get: jest.fn() }))
 jest.mock("@/lib/notion/client", () => ({ readWithNotion: jest.fn() }))
 jest.mock("@/lib/notion/pacing", () => ({ paceBlockRead: jest.fn() }))
+
+// Preview workers are real ones; while `stuck` is set they loop forever instead of parsing.
+const mockWorkers = { stuck: false, started: [] as Worker[] }
+jest.mock("node:worker_threads", () => {
+  const actual = jest.requireActual<typeof import("node:worker_threads")>("node:worker_threads")
+  class MaybeStuckWorker extends actual.Worker {
+    constructor(path: string, options: WorkerOptions) {
+      super(mockWorkers.stuck ? "for (;;) {}" : path, mockWorkers.stuck ? { eval: true } : options)
+      if (mockWorkers.stuck) mockWorkers.started.push(this)
+    }
+  }
+  return { ...actual, Worker: MaybeStuckWorker }
+})
 
 const docId = "a".repeat(32)
 const blockId = "b".repeat(32)
@@ -405,13 +420,22 @@ describe("HTML uploads", () => {
 
   const parsePreview = (html: string) => staticPreview(Buffer.from(html), new AbortController().signal)
 
-  it("can stop a busy parser while the server keeps responding and recovers the slot", async () => {
-    const text = "a".repeat(32_000_000)
-    const signal = AbortSignal.timeout(100)
-    const result = await staticPreview(Buffer.from("<p>" + text), signal)
-    expect(signal.aborted).toBe(true)
-    expect(result).toBeNull()
-    expect(await parsePreview("<p>Next</p>")).toContain("<p>Next</p>")
+  it("can stop busy workers while the server keeps responding and recovers every slot", async () => {
+    const controller = new AbortController()
+    let jobs: Promise<string | null>[]
+    mockWorkers.stuck = true
+    try {
+      jobs = Array.from({ length: MAX_DOC_EMBEDS }, () => staticPreview(Buffer.from(html), controller.signal))
+    } finally {
+      mockWorkers.stuck = false
+    }
+    expect(mockWorkers.started).toHaveLength(MAX_DOC_EMBEDS)
+    await Promise.all(mockWorkers.started.map(worker => once(worker, "online")))
+    controller.abort()
+    expect(await Promise.all(jobs)).toEqual(Array(MAX_DOC_EMBEDS).fill(null))
+    expect(mockWorkers.started.map(worker => worker.threadId)).toEqual(Array(MAX_DOC_EMBEDS).fill(-1))
+    const next = Array.from({ length: MAX_DOC_EMBEDS }, () => parsePreview("<p>Next</p>"))
+    for (const result of await Promise.all(next)) expect(result).toContain("<p>Next</p>")
   })
 
   it("limits simultaneous workers and releases every slot after cancellation", async () => {
